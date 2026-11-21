@@ -2,17 +2,29 @@ use std::path::PathBuf;
 
 use anyhow::{Context, bail};
 
-/// Reads `--config <path>` from the command line arguments (without the program name).
-pub fn config_path(args: impl IntoIterator<Item = String>) -> anyhow::Result<Option<PathBuf>> {
+const USAGE: &str = "usage: windup [--config <path>] [--watch-events]";
+
+#[derive(Debug, Default, PartialEq)]
+pub struct Args {
+    pub config: Option<PathBuf>,
+    /// Start every source and log each event, whether or not a component uses it.
+    pub watch_events: bool,
+}
+
+/// Reads the command line arguments (without the program name).
+pub fn parse(args: impl IntoIterator<Item = String>) -> anyhow::Result<Args> {
     let mut args = args.into_iter();
-    let mut path = None;
+    let mut parsed = Args::default();
     while let Some(arg) = args.next() {
         match arg.as_str() {
-            "--config" => path = Some(PathBuf::from(args.next().context("--config needs a path")?)),
-            other => bail!("unknown argument `{other}` (usage: windup [--config <path>])"),
+            "--config" => {
+                parsed.config = Some(PathBuf::from(args.next().context("--config needs a path")?))
+            }
+            "--watch-events" => parsed.watch_events = true,
+            other => bail!("unknown argument `{other}` ({USAGE})"),
         }
     }
-    Ok(path)
+    Ok(parsed)
 }
 
 #[cfg(test)]
@@ -24,17 +36,20 @@ mod tests {
     }
 
     #[test]
-    fn reads_config_path() {
-        assert_eq!(config_path(args(&[])).unwrap(), None);
+    fn reads_arguments() {
+        assert_eq!(parse(args(&[])).unwrap(), Args::default());
         assert_eq!(
-            config_path(args(&["--config", "a.toml"])).unwrap(),
-            Some(PathBuf::from("a.toml"))
+            parse(args(&["--watch-events", "--config", "a.toml"])).unwrap(),
+            Args {
+                config: Some(PathBuf::from("a.toml")),
+                watch_events: true,
+            }
         );
     }
 
     #[test]
     fn rejects_missing_path_and_unknown_arguments() {
-        assert!(config_path(args(&["--config"])).is_err());
-        assert!(config_path(args(&["--verbose"])).is_err());
+        assert!(parse(args(&["--config"])).is_err());
+        assert!(parse(args(&["--verbose"])).is_err());
     }
 }

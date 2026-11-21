@@ -10,6 +10,7 @@ mod sources;
 use app::App;
 use components::clock::Clock;
 use config::Config;
+use model::{Event, Topic};
 use platform::{display, message_loop};
 use render::dcomp::DCompBackend;
 use sources::Sources;
@@ -17,7 +18,8 @@ use sources::Sources;
 fn main() -> anyhow::Result<()> {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
 
-    let path = match cli::config_path(std::env::args().skip(1))? {
+    let args = cli::parse(std::env::args().skip(1))?;
+    let path = match args.config {
         Some(path) => path,
         None => config::default_path()?,
     };
@@ -45,11 +47,21 @@ fn main() -> anyhow::Result<()> {
         app.mount(Box::new(clock), screen)?;
     }
 
-    let sources = Sources::start(&app.topics())?;
+    let mut topics = app.topics();
+    if args.watch_events {
+        topics.extend(Topic::ALL);
+    }
+    let sources = Sources::start(&topics)?;
 
     log::info!("WindUp started, Ctrl+C to quit");
     message_loop::run(|msg| {
-        sources.translate(msg, |event| app.handle(event));
+        sources.translate(msg, |event| {
+            // Ticks would bury everything else, one per second.
+            if args.watch_events && !matches!(event, Event::Tick(_)) {
+                log::info!("{event:?}");
+            }
+            app.handle(event);
+        });
     })?;
     log::info!("WindUp stopped");
     Ok(())

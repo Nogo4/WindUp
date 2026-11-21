@@ -69,3 +69,15 @@ pub enum Topic {
     Session,
     Windows,
 }
+
+impl Topic {
+    pub const ALL: [Topic; 7] = [
+        Topic::Time,
+        Topic::Displays,
+        Topic::Appearance,
+        Topic::Power,
+        Topic::Devices,
+        Topic::Session,
+        Topic::Windows,
+    ];
+}
