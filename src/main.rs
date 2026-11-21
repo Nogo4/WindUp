@@ -1,32 +1,35 @@
+mod app;
 mod components;
+mod display;
 mod event;
 mod message_loop;
 mod render;
 mod sources;
 mod state;
 
-use std::collections::HashSet;
-
-use event::{Event, Topic};
+use app::App;
+use components::clock::Clock;
+use render::dcomp::DCompBackend;
 use sources::Sources;
 
 fn main() -> anyhow::Result<()> {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
+    display::init_dpi_awareness();
+    let scale = display::system_scale();
 
-    // Until components exist and declare their own subscriptions.
-    let topics = HashSet::from([Topic::Time]);
-    let sources = Sources::start(&topics)?;
+    let mut app = App::new(Box::new(DCompBackend::new(scale)?));
+    // Until the config decides which components exist.
+    let clock = Clock::new(app.backend())?;
+    app.mount(Box::new(clock), display::primary_screen(scale))?;
+
+    let sources = Sources::start(&app.topics())?;
 
     log::info!("WindUp started, Ctrl+C to quit");
     message_loop::run(|msg| {
         if let Some(event) = sources.translate(msg) {
-            handle(event);
+            app.handle(event);
         }
     })?;
     log::info!("WindUp stopped");
     Ok(())
-}
-
-fn handle(event: Event) {
-    log::info!("{event:?}");
 }
