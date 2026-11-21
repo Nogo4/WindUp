@@ -20,6 +20,21 @@ impl Color {
             a,
         }
     }
+
+    /// Parses `#rrggbb` or `#rrggbbaa`.
+    pub fn from_hex(text: &str) -> Option<Self> {
+        let hex = text.strip_prefix('#')?;
+        if !matches!(hex.len(), 6 | 8) || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return None;
+        }
+        let byte = |i: usize| u8::from_str_radix(&hex[i..i + 2], 16).ok();
+        let alpha = if hex.len() == 8 {
+            byte(6)? as f32 / 255.0
+        } else {
+            1.0
+        };
+        Some(Self::rgba(byte(0)?, byte(2)?, byte(4)?, alpha))
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -99,6 +114,33 @@ mod tests {
     fn progress(easing: Easing, u: f32) -> f32 {
         let [c0, c1, c2, c3] = easing.cubic();
         c0 + c1 * u + c2 * u * u + c3 * u * u * u
+    }
+
+    #[test]
+    fn parses_hex_colors() {
+        assert_eq!(
+            Color::from_hex("#ff8000"),
+            Some(Color::rgba(0xff, 0x80, 0x00, 1.0))
+        );
+        assert_eq!(
+            Color::from_hex("#FF800080"),
+            Some(Color::rgba(0xff, 0x80, 0x00, 128.0 / 255.0))
+        );
+    }
+
+    #[test]
+    fn rejects_malformed_hex_colors() {
+        for text in [
+            "ff8000",
+            "#ff80",
+            "#ff800",
+            "#ff8000801",
+            "#gg8000",
+            "#ff800é",
+            "",
+        ] {
+            assert_eq!(Color::from_hex(text), None, "{text}");
+        }
     }
 
     #[test]
