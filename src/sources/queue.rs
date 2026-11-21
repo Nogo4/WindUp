@@ -1,12 +1,14 @@
-//! Events produced by callbacks that Windows runs from inside `GetMessageW` (window procedures
-//! for sent messages, WinEvent hooks). Such calls never return a message to the loop, so they
-//! queue their events here and post a wake-up message to the loop thread, which drains the
-//! queue when that message comes out of `GetMessageW`.
+//! Events produced outside the loop's own `translate`: by callbacks that Windows runs from
+//! inside `GetMessageW` (window procedures for sent messages, WinEvent hooks), which never
+//! return a message to the loop, and by other threads (input hooks). They queue their events
+//! here and post a wake-up message to the loop thread, which drains the queue when that
+//! message comes out of `GetMessageW`.
 //!
 //! The wake-up is a thread message: it would be lost if a modal loop (message box, window
-//! drag) ran on this thread, which WindUp never does.
+//! drag) ran on the loop thread, which WindUp never does.
 
-use std::cell::RefCell;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Mutex, MutexGuard};
 
 use windows::Win32::Foundation::{LPARAM, WPARAM};
 use windows::Win32::System::Threading::GetCurrentThreadId;
@@ -16,21 +18,25 @@ use crate::model::{Event, WindowId};
 
 const WM_WAKE: u32 = WM_APP;
 
-thread_local! {
-    static PENDING: RefCell<Pending> = RefCell::default();
+static PENDING: Mutex<Pending> = Mutex::new(Pending(Vec::new()));
+static LOOP_THREAD: AtomicU32 = AtomicU32::new(0);
+
+/// Must be called on the loop thread, before any source starts.
+pub fn init() {
+    LOOP_THREAD.store(unsafe { GetCurrentThreadId() }, Ordering::SeqCst);
 }
 
+/// Can be called from any thread.
 pub fn push(events: impl IntoIterator<Item = Event>) {
-    let wake = PENDING.with_borrow_mut(|pending| {
+    let wake = {
+        let mut pending = pending();
         let was_empty = pending.is_empty();
         events.into_iter().for_each(|event| pending.push(event));
         // One wake-up per batch: the loop drains everything at once.
         was_empty && !pending.is_empty()
-    });
-    if wake
-        && let Err(e) =
-            unsafe { PostThreadMessageW(GetCurrentThreadId(), WM_WAKE, WPARAM(0), LPARAM(0)) }
-    {
+    };
+    let thread = LOOP_THREAD.load(Ordering::SeqCst);
+    if wake && let Err(e) = unsafe { PostThreadMessageW(thread, WM_WAKE, WPARAM(0), LPARAM(0)) } {
         log::error!("PostThreadMessageW: {e}");
     }
 }
@@ -41,7 +47,14 @@ pub fn is_wake(msg: &MSG) -> bool {
 }
 
 pub fn drain() -> Vec<Event> {
-    PENDING.with_borrow_mut(|pending| std::mem::take(&mut pending.0))
+    std::mem::take(&mut pending().0)
+}
+
+/// A panic while holding the lock leaves the queue usable: it only ever holds whole events.
+fn pending() -> MutexGuard<'static, Pending> {
+    PENDING
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 #[derive(Default)]

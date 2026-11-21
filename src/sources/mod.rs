@@ -21,6 +21,7 @@ pub struct Sources {
 
 impl Sources {
     pub fn start(topics: &HashSet<Topic>) -> anyhow::Result<Self> {
+        queue::init();
         let timer = if topics.contains(&Topic::Time) {
             Some(timer::ClockTimer::start()?)
         } else {
