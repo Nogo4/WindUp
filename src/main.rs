@@ -1,3 +1,4 @@
+mod components;
 mod event;
 mod message_loop;
 mod render;
