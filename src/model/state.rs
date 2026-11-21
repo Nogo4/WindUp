@@ -11,6 +11,24 @@ impl State {
     pub fn apply(&mut self, event: &Event) {
         match event {
             Event::Tick(time) => self.time = Some(*time),
+            // Not kept yet: no component reads them. Each gets a field when one does.
+            Event::TimeChanged
+            | Event::Displays(_)
+            | Event::Wallpaper(_)
+            | Event::Theme(_)
+            | Event::Accent(_)
+            | Event::PowerSource(_)
+            | Event::Battery(_)
+            | Event::BatterySaver(_)
+            | Event::Suspend
+            | Event::Resume
+            | Event::DriveAdded(_)
+            | Event::DriveRemoved(_)
+            | Event::DevicesChanged
+            | Event::SessionLocked
+            | Event::SessionUnlocked
+            | Event::ShellRestarted
+            | Event::WindowFlash(_) => {}
         }
     }
 }

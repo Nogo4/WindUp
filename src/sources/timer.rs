@@ -43,7 +43,16 @@ impl ClockTimer {
     /// second now and then: aim for the next second boundary each time instead. The extra 10 ms
     /// cover the coarse resolution of the system clock (~15 ms), so we never wake just before it.
     fn rearm(&self, milliseconds: u16) {
-        let delay = 1010 - u32::from(milliseconds.min(999));
+        self.set(1010 - u32::from(milliseconds.min(999)));
+    }
+
+    /// After the system time jumped, the pending tick aims at a second boundary that no longer
+    /// exists: tick right away, which realigns the following ones.
+    pub fn resync(&self) {
+        self.set(USER_TIMER_MINIMUM);
+    }
+
+    fn set(&self, delay: u32) {
         // With no window, SetTimer replaces the timer whose id we pass. Should it ever hand back
         // a new id instead, drop the old timer so we do not end up with two.
         let id = unsafe { SetTimer(None, self.id.get(), delay, None) };

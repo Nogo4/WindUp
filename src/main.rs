@@ -49,9 +49,7 @@ fn main() -> anyhow::Result<()> {
 
     log::info!("WindUp started, Ctrl+C to quit");
     message_loop::run(|msg| {
-        if let Some(event) = sources.translate(msg) {
-            app.handle(event);
-        }
+        sources.translate(msg, |event| app.handle(event));
     })?;
     log::info!("WindUp stopped");
     Ok(())
