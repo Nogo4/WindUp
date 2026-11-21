@@ -1,6 +1,7 @@
 //! Event sources. Each one turns a Windows mechanism (timer, hook, notification...) into `Event`s.
 
 mod notify;
+mod queue;
 mod timer;
 
 use std::collections::HashSet;
@@ -13,7 +14,7 @@ use crate::model::{Event, Topic};
 pub struct Sources {
     topics: HashSet<Topic>,
     timer: Option<timer::ClockTimer>,
-    notify: Option<notify::NotifyWindow>,
+    _notify: Option<notify::NotifyWindow>,
 }
 
 impl Sources {
@@ -33,7 +34,7 @@ impl Sources {
         Ok(Self {
             topics: topics.clone(),
             timer,
-            notify,
+            _notify: notify,
         })
     }
 
@@ -42,16 +43,14 @@ impl Sources {
         if let Some(event) = self.timer.as_ref().and_then(|t| t.translate(msg)) {
             emit(event);
         }
-        if let Some(notify) = &self.notify
-            && notify.owns(msg)
-        {
-            for event in notify.drain() {
+        if queue::is_wake(msg) {
+            for event in queue::drain() {
                 if event == Event::TimeChanged
                     && let Some(timer) = &self.timer
                 {
                     timer.resync();
                 }
-                // The window receives broadcasts whether we want them or not.
+                // The notification window receives broadcasts whether we want them or not.
                 if self.topics.contains(&event.topic()) {
                     emit(event);
                 }

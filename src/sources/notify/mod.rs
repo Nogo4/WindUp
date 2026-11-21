@@ -3,9 +3,7 @@
 //!
 //! It must be a real top-level window: broadcasts (`WM_SETTINGCHANGE`, `WM_DISPLAYCHANGE`,
 //! `TaskbarCreated`...) skip message-only windows. Most of these messages are *sent*, not
-//! posted: Windows calls the window procedure from inside `GetMessageW`, which never returns
-//! them to the loop. So the procedure queues events and posts a wake-up message, and the loop
-//! drains the queue when that one comes out of `GetMessageW`.
+//! posted, so they never reach the loop: the window procedure hands its events to `queue`.
 
 mod devices;
 mod power;
@@ -22,6 +20,7 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{PCWSTR, w};
 
+use super::queue;
 use crate::model::{Event, Topic};
 use power::PowerNotifications;
 use session::SessionNotifications;
@@ -29,13 +28,10 @@ use settings::Settings;
 use shell::ShellHook;
 
 const CLASS: PCWSTR = w!("WindUpNotify");
-const WM_WAKE: u32 = WM_APP;
 
-/// What the window procedure shares with the loop. Both run on the loop thread.
+/// What the window procedure needs between two messages. It runs on the loop thread.
 #[derive(Default)]
 struct Shared {
-    hwnd: HWND,
-    pending: Vec<Event>,
     settings: Option<Settings>,
     taskbar_created: u32,
     /// 0 when the shell hook is not registered.
@@ -51,7 +47,7 @@ pub struct NotifyWindow {
     _session: Option<SessionNotifications>,
     _shell: Option<ShellHook>,
     /// Last, so it is destroyed after the registrations above are undone.
-    window: HiddenWindow,
+    _window: HiddenWindow,
 }
 
 impl NotifyWindow {
@@ -64,7 +60,6 @@ impl NotifyWindow {
             None
         };
         SHARED.with_borrow_mut(|shared| {
-            shared.hwnd = hwnd;
             shared.taskbar_created = shell::taskbar_created_message();
             shared.shell_hook = shell.as_ref().map_or(0, |hook| hook.message);
         });
@@ -80,37 +75,8 @@ impl NotifyWindow {
                 None
             },
             _shell: shell,
-            window,
+            _window: window,
         })
-    }
-
-    /// Whether this message is our wake-up call, meaning `drain` has events.
-    pub fn owns(&self, msg: &MSG) -> bool {
-        msg.hwnd == self.window.0 && msg.message == WM_WAKE
-    }
-
-    pub fn drain(&self) -> Vec<Event> {
-        SHARED.with_borrow_mut(|shared| std::mem::take(&mut shared.pending))
-    }
-}
-
-fn push(events: impl IntoIterator<Item = Event>) {
-    let wake = SHARED.with_borrow_mut(|shared| {
-        let was_empty = shared.pending.is_empty();
-        for event in events {
-            // Windows often repeats itself (DBT_DEVNODES_CHANGED comes in bursts): an event
-            // equal to the one still waiting adds nothing.
-            if shared.pending.last() != Some(&event) {
-                shared.pending.push(event);
-            }
-        }
-        // One wake-up per batch: the loop drains everything at once.
-        (was_empty && !shared.pending.is_empty()).then_some(shared.hwnd)
-    });
-    if let Some(hwnd) = wake
-        && let Err(e) = unsafe { PostMessageW(Some(hwnd), WM_WAKE, WPARAM(0), LPARAM(0)) }
-    {
-        log::error!("PostMessageW: {e}");
     }
 }
 
@@ -121,7 +87,7 @@ fn refresh() {
         shared.settings = Some(current);
         events
     });
-    push(events);
+    queue::push(events);
 }
 
 extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
@@ -129,23 +95,23 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM)
         WM_SETTINGCHANGE | WM_DISPLAYCHANGE | WM_DPICHANGED | WM_DWMCOLORIZATIONCOLORCHANGED => {
             refresh()
         }
-        WM_TIMECHANGE => push([Event::TimeChanged]),
+        WM_TIMECHANGE => queue::push([Event::TimeChanged]),
         WM_POWERBROADCAST => {
-            push(power::translate(wparam, lparam));
+            queue::push(power::translate(wparam, lparam));
             return LRESULT(1);
         }
         WM_DEVICECHANGE => {
-            push(devices::translate(wparam, lparam));
+            queue::push(devices::translate(wparam, lparam));
             return LRESULT(1);
         }
-        WM_WTSSESSION_CHANGE => push(session::translate(wparam)),
+        WM_WTSSESSION_CHANGE => queue::push(session::translate(wparam)),
         _ => {
             let (taskbar_created, shell_hook) =
                 SHARED.with_borrow(|shared| (shared.taskbar_created, shared.shell_hook));
             if msg != 0 && msg == taskbar_created {
-                push([Event::ShellRestarted]);
+                queue::push([Event::ShellRestarted]);
             } else if msg != 0 && msg == shell_hook {
-                push(shell::translate_hook(wparam, lparam));
+                queue::push(shell::translate_hook(wparam, lparam));
             }
         }
     }
