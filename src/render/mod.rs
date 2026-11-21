@@ -1,6 +1,7 @@
 //! Rendering, behind traits so the graphics library can be swapped. Only `dcomp/` knows about
 //! Direct2D and DirectComposition.
 
+pub mod dcomp;
 mod scene;
 mod types;
 
