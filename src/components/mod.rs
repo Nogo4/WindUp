@@ -3,9 +3,8 @@
 
 pub mod clock;
 
-use crate::event::Topic;
+use crate::model::{State, Topic};
 use crate::render::{Animation, Rect, Scene};
-use crate::state::State;
 
 pub trait Component {
     /// The topics whose events can change what this component shows.

@@ -1,23 +1,23 @@
 mod app;
+mod cli;
 mod components;
 mod config;
-mod display;
-mod event;
-mod message_loop;
+mod model;
+mod platform;
 mod render;
 mod sources;
-mod state;
 
 use app::App;
 use components::clock::Clock;
 use config::Config;
+use platform::{display, message_loop};
 use render::dcomp::DCompBackend;
 use sources::Sources;
 
 fn main() -> anyhow::Result<()> {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
 
-    let path = match config::path_from_args(std::env::args().skip(1))? {
+    let path = match cli::config_path(std::env::args().skip(1))? {
         Some(path) => path,
         None => config::default_path()?,
     };

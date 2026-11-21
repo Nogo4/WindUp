@@ -1,4 +1,4 @@
-use super::types::{Color, Rect, TextStyle};
+use super::{Color, Rect, TextStyle};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum DrawCommand {

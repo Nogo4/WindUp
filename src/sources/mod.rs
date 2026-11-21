@@ -6,7 +6,7 @@ use std::collections::HashSet;
 
 use windows::Win32::UI::WindowsAndMessaging::MSG;
 
-use crate::event::{Event, Topic};
+use crate::model::{Event, Topic};
 
 /// The sources running for the current set of subscribed topics.
 pub struct Sources {

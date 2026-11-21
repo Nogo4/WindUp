@@ -2,9 +2,8 @@ use std::time::Duration;
 
 use super::Component;
 use crate::config::{ClockConfig, Position};
-use crate::event::{LocalTime, Topic};
+use crate::model::{LocalTime, State, Topic};
 use crate::render::*;
-use crate::state::State;
 
 /// A floating pill showing the time, placed against an edge of the screen.
 pub struct Clock {
@@ -125,7 +124,6 @@ impl Component for Clock {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::AnimationConfig;
 
     /// Every character is 8 DIPs wide.
     struct FixedWidth;
@@ -238,17 +236,8 @@ mod tests {
 
     #[test]
     fn zero_duration_disables_the_entrance() {
-        let animation = AnimationConfig {
-            duration: 0,
-            ..Default::default()
-        };
-        assert!(
-            clock(ClockConfig {
-                animation,
-                ..Default::default()
-            })
-            .entrance()
-            .is_none()
-        );
+        let mut config = ClockConfig::default();
+        config.animation.duration = 0;
+        assert!(clock(config).entrance().is_none());
     }
 }

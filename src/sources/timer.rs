@@ -6,7 +6,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     KillTimer, MSG, SetTimer, USER_TIMER_MINIMUM, WM_TIMER,
 };
 
-use crate::event::{Event, LocalTime};
+use crate::model::{Event, LocalTime};
 
 /// A thread timer firing at the start of every second.
 ///

@@ -1,7 +1,7 @@
 use std::fmt::Write;
 use std::str::FromStr;
 
-use crate::event::LocalTime;
+use crate::model::LocalTime;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Token {

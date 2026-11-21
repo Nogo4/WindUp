@@ -1,9 +1,8 @@
 use std::collections::HashSet;
 
 use crate::components::Component;
-use crate::event::{Event, Topic};
+use crate::model::{Event, State, Topic};
 use crate::render::{Backend, LayerId, Rect, Scene};
-use crate::state::State;
 
 struct Mounted {
     component: Box<dyn Component>,
@@ -90,7 +89,7 @@ mod tests {
     use std::rc::Rc;
 
     use super::*;
-    use crate::event::LocalTime;
+    use crate::model::LocalTime;
     use crate::render::{Animation, Size, TextMeasurer, TextStyle};
 
     /// Records how many times each layer was drawn.

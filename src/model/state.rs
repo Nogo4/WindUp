@@ -1,4 +1,4 @@
-use crate::event::{Event, LocalTime};
+use super::{Event, LocalTime};
 
 /// Everything known about the system, built from events. Components render from it, so a
 /// component created later (e.g. after a config reload) sees the current values right away.
