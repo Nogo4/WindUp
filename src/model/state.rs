@@ -28,6 +28,20 @@ impl State {
             | Event::SessionLocked
             | Event::SessionUnlocked
             | Event::ShellRestarted
+            | Event::Windows(_)
+            | Event::WindowCreated(_)
+            | Event::WindowDestroyed(_)
+            | Event::WindowShown(_)
+            | Event::WindowHidden(_)
+            | Event::WindowFocused(_)
+            | Event::WindowMinimized(_)
+            | Event::WindowRestored(_)
+            | Event::WindowMoveStarted(_)
+            | Event::WindowMoveEnded(_)
+            | Event::WindowMoved(..)
+            | Event::WindowTitleChanged(..)
+            | Event::WindowCloaked(_)
+            | Event::WindowUncloaked(_)
             | Event::WindowFlash(_) => {}
         }
     }

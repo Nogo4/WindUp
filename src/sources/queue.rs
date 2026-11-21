@@ -12,7 +12,7 @@ use windows::Win32::Foundation::{LPARAM, WPARAM};
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::WindowsAndMessaging::{MSG, PostThreadMessageW, WM_APP};
 
-use crate::model::Event;
+use crate::model::{Event, WindowId};
 
 const WM_WAKE: u32 = WM_APP;
 
@@ -53,6 +53,16 @@ impl Pending {
     }
 
     fn push(&mut self, event: Event) {
+        // Only the latest position or title matters: dragging a window reports dozens of
+        // intermediate bounds between two passes of the loop.
+        if let Some(id) = latest_only(&event) {
+            self.0.retain(|old| {
+                latest_only(old) != Some(id)
+                    || std::mem::discriminant(old) != std::mem::discriminant(&event)
+            });
+            self.0.push(event);
+            return;
+        }
         // Windows often repeats itself (DBT_DEVNODES_CHANGED comes in bursts): an event equal
         // to the one still waiting adds nothing.
         if self.0.last() != Some(&event) {
@@ -61,9 +71,18 @@ impl Pending {
     }
 }
 
+/// The window whose earlier event of the same kind this one makes obsolete.
+fn latest_only(event: &Event) -> Option<WindowId> {
+    match event {
+        Event::WindowMoved(id, _) | Event::WindowTitleChanged(id, _) => Some(*id),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::PixelRect;
 
     #[test]
     fn drops_repeats_only_when_consecutive() {
@@ -86,4 +105,28 @@ mod tests {
         );
     }
 
+    #[test]
+    fn keeps_only_the_latest_bounds_and_title_per_window() {
+        let rect = |left| PixelRect {
+            left,
+            ..PixelRect::default()
+        };
+        let mut pending = Pending::default();
+        for event in [
+            Event::WindowMoved(WindowId(1), rect(1)),
+            Event::WindowTitleChanged(WindowId(1), "a".into()),
+            Event::WindowMoved(WindowId(2), rect(2)),
+            Event::WindowMoved(WindowId(1), rect(3)),
+        ] {
+            pending.push(event);
+        }
+        assert_eq!(
+            pending.0,
+            [
+                Event::WindowTitleChanged(WindowId(1), "a".into()),
+                Event::WindowMoved(WindowId(2), rect(2)),
+                Event::WindowMoved(WindowId(1), rect(3)),
+            ]
+        );
+    }
 }

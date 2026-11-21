@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use super::{LocalTime, Monitor, PowerSource, Rgb, Theme, WindowId};
+use super::{LocalTime, Monitor, PixelRect, PowerSource, Rgb, Theme, WindowId, WindowInfo};
 
 /// Everything WindUp reacts to, whatever its source.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -35,6 +35,26 @@ pub enum Event {
     /// Explorer (re)started: anything registered with the shell must be registered again.
     ShellRestarted,
 
+    /// The visible top-level windows when WindUp starts.
+    Windows(Vec<WindowInfo>),
+    /// Most windows are created hidden and shown later: `WindowShown` is when they appear.
+    WindowCreated(WindowId),
+    WindowDestroyed(WindowId),
+    WindowShown(WindowInfo),
+    WindowHidden(WindowId),
+    WindowFocused(WindowInfo),
+    WindowMinimized(WindowId),
+    WindowRestored(WindowId),
+    /// The user started dragging or resizing a window.
+    WindowMoveStarted(WindowId),
+    WindowMoveEnded(WindowId),
+    /// The visible bounds, without the invisible resize borders.
+    WindowMoved(WindowId, PixelRect),
+    WindowTitleChanged(WindowId, String),
+    /// Hidden by Windows itself while staying "visible": on another virtual desktop, or a
+    /// suspended Store app.
+    WindowCloaked(WindowId),
+    WindowUncloaked(WindowId),
     /// A window asks for attention (its taskbar button would flash).
     WindowFlash(WindowId),
 }
@@ -52,7 +72,21 @@ impl Event {
             | Event::Resume => Topic::Power,
             Event::DriveAdded(_) | Event::DriveRemoved(_) | Event::DevicesChanged => Topic::Devices,
             Event::SessionLocked | Event::SessionUnlocked | Event::ShellRestarted => Topic::Session,
-            Event::WindowFlash(_) => Topic::Windows,
+            Event::Windows(_)
+            | Event::WindowCreated(_)
+            | Event::WindowDestroyed(_)
+            | Event::WindowShown(_)
+            | Event::WindowHidden(_)
+            | Event::WindowFocused(_)
+            | Event::WindowMinimized(_)
+            | Event::WindowRestored(_)
+            | Event::WindowMoveStarted(_)
+            | Event::WindowMoveEnded(_)
+            | Event::WindowMoved(..)
+            | Event::WindowTitleChanged(..)
+            | Event::WindowCloaked(_)
+            | Event::WindowUncloaked(_)
+            | Event::WindowFlash(_) => Topic::Windows,
         }
     }
 }

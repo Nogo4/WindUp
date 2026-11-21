@@ -3,6 +3,7 @@
 mod notify;
 mod queue;
 mod timer;
+mod winevent;
 
 use std::collections::HashSet;
 
@@ -15,6 +16,7 @@ pub struct Sources {
     topics: HashSet<Topic>,
     timer: Option<timer::ClockTimer>,
     _notify: Option<notify::NotifyWindow>,
+    _windows: Option<winevent::WindowEvents>,
 }
 
 impl Sources {
@@ -31,10 +33,14 @@ impl Sources {
         } else {
             Some(notify::NotifyWindow::start(topics)?)
         };
+        let windows = topics
+            .contains(&Topic::Windows)
+            .then(winevent::WindowEvents::start);
         Ok(Self {
             topics: topics.clone(),
             timer,
             _notify: notify,
+            _windows: windows,
         })
     }
 

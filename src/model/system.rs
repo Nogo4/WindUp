@@ -65,3 +65,12 @@ impl fmt::Debug for WindowId {
         write!(f, "WindowId({:#x})", self.0)
     }
 }
+
+/// What is shown about a window when it appears or gets the focus.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WindowInfo {
+    pub id: WindowId,
+    pub title: String,
+    /// The window class name, the most reliable way to recognize an application's windows.
+    pub class: String,
+}
