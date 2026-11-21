@@ -1,5 +1,6 @@
 mod app;
 mod components;
+mod config;
 mod display;
 mod event;
 mod message_loop;
@@ -9,18 +10,40 @@ mod state;
 
 use app::App;
 use components::clock::Clock;
+use config::Config;
 use render::dcomp::DCompBackend;
 use sources::Sources;
 
 fn main() -> anyhow::Result<()> {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
+
+    let path = match config::path_from_args(std::env::args().skip(1))? {
+        Some(path) => path,
+        None => config::default_path()?,
+    };
+    let config = match config::load(&path)? {
+        Some(loaded) => {
+            log::info!("config: {}", path.display());
+            for error in &loaded.errors {
+                log::error!("{}: {error}", path.display());
+            }
+            loaded.config
+        }
+        None => {
+            log::warn!("no config at {}: nothing to show", path.display());
+            Config::default()
+        }
+    };
+
     display::init_dpi_awareness();
     let scale = display::system_scale();
+    let screen = display::primary_screen(scale);
 
     let mut app = App::new(Box::new(DCompBackend::new(scale)?));
-    // Until the config decides which components exist.
-    let clock = Clock::new(app.backend())?;
-    app.mount(Box::new(clock), display::primary_screen(scale))?;
+    if let Some(clock) = config.clock {
+        let clock = Clock::new(clock, app.backend())?;
+        app.mount(Box::new(clock), screen)?;
+    }
 
     let sources = Sources::start(&app.topics())?;
 
