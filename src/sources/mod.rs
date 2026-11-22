@@ -1,5 +1,6 @@
 //! Event sources. Each one turns a Windows mechanism (timer, hook, notification...) into `Event`s.
 
+mod audio;
 mod input;
 mod notify;
 mod poll;
@@ -21,6 +22,7 @@ pub struct Sources {
     _windows: Option<winevent::WindowEvents>,
     _input: Option<input::InputHooks>,
     poller: Option<poll::Poller>,
+    _audio: Option<audio::Audio>,
 }
 
 impl Sources {
@@ -55,6 +57,11 @@ impl Sources {
         } else {
             None
         };
+        let audio = if topics.contains(&Topic::Audio) {
+            Some(audio::Audio::start()?)
+        } else {
+            None
+        };
         Ok(Self {
             topics: topics.clone(),
             timer,
@@ -62,6 +69,7 @@ impl Sources {
             _windows: windows,
             _input: input,
             poller,
+            _audio: audio,
         })
     }
 

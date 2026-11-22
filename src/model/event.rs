@@ -1,8 +1,9 @@
 use std::path::PathBuf;
 
 use super::{
-    Disk, Key, KeyboardLayout, LocalTime, LockKeys, Memory, Modifiers, Monitor, MouseButton,
-    PixelRect, Point, PowerSource, Rgb, Theme, Throughput, WindowId, WindowInfo,
+    AudioDevice, AudioSession, Disk, Key, KeyboardLayout, LocalTime, LockKeys, Memory, Modifiers,
+    Monitor, MouseButton, PixelRect, Point, PowerSource, Rgb, Theme, Throughput, Volume, WindowId,
+    WindowInfo,
 };
 
 /// Everything WindUp reacts to, whatever its source.
@@ -92,6 +93,15 @@ pub enum Event {
     Memory(Memory),
     Disks(Vec<Disk>),
     Network(Throughput),
+
+    /// The default output device. `None` when there is none (all unplugged or disabled).
+    AudioDevice(Option<AudioDevice>),
+    /// The volume of the default output device.
+    Volume(Volume),
+    /// An application started playing on the default device, or its volume or state changed.
+    AudioSession(AudioSession),
+    /// The session with this id is gone (application closed, or default device changed).
+    AudioSessionEnded(String),
 }
 
 impl Event {
@@ -112,6 +122,10 @@ impl Event {
             | Event::Idle(_) => Topic::Session,
             Event::Cpu(_) | Event::Memory(_) | Event::Disks(_) => Topic::Resources,
             Event::Network(_) => Topic::Network,
+            Event::AudioDevice(_)
+            | Event::Volume(_)
+            | Event::AudioSession(_)
+            | Event::AudioSessionEnded(_) => Topic::Audio,
             Event::Windows(_)
             | Event::WindowCreated(_)
             | Event::WindowDestroyed(_)
@@ -154,10 +168,11 @@ pub enum Topic {
     Mouse,
     Resources,
     Network,
+    Audio,
 }
 
 impl Topic {
-    pub const ALL: [Topic; 11] = [
+    pub const ALL: [Topic; 12] = [
         Topic::Time,
         Topic::Displays,
         Topic::Appearance,
@@ -169,5 +184,6 @@ impl Topic {
         Topic::Mouse,
         Topic::Resources,
         Topic::Network,
+        Topic::Audio,
     ];
 }

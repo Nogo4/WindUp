@@ -55,7 +55,11 @@ impl State {
             | Event::Cpu(_)
             | Event::Memory(_)
             | Event::Disks(_)
-            | Event::Network(_) => {}
+            | Event::Network(_)
+            | Event::AudioDevice(_)
+            | Event::Volume(_)
+            | Event::AudioSession(_)
+            | Event::AudioSessionEnded(_) => {}
         }
     }
 }

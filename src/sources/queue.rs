@@ -66,8 +66,8 @@ impl Pending {
     }
 
     fn push(&mut self, event: Event) {
-        // Only the latest position or title matters: dragging a window, or just moving the
-        // mouse, reports dozens of intermediate values between two passes of the loop.
+        // Only the latest value matters: dragging a window or a volume slider, or just moving
+        // the mouse, reports dozens of intermediate values between two passes of the loop.
         if latest_only(&event) {
             self.0.retain(|old| !supersedes(&event, old));
             self.0.push(event);
@@ -84,7 +84,11 @@ impl Pending {
 fn latest_only(event: &Event) -> bool {
     matches!(
         event,
-        Event::WindowMoved(..) | Event::WindowTitleChanged(..) | Event::MouseMoved(_)
+        Event::WindowMoved(..)
+            | Event::WindowTitleChanged(..)
+            | Event::MouseMoved(_)
+            | Event::Volume(_)
+            | Event::AudioSession(_)
     )
 }
 
@@ -93,7 +97,8 @@ fn supersedes(new: &Event, old: &Event) -> bool {
     match (new, old) {
         (Event::WindowMoved(a, _), Event::WindowMoved(b, _))
         | (Event::WindowTitleChanged(a, _), Event::WindowTitleChanged(b, _)) => a == b,
-        (Event::MouseMoved(_), Event::MouseMoved(_)) => true,
+        (Event::AudioSession(a), Event::AudioSession(b)) => a.id == b.id,
+        (Event::MouseMoved(_), Event::MouseMoved(_)) | (Event::Volume(_), Event::Volume(_)) => true,
         _ => false,
     }
 }
