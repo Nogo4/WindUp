@@ -1,5 +1,6 @@
 //! Event sources. Each one turns a Windows mechanism (timer, hook, notification...) into `Event`s.
 
+mod apps;
 mod audio;
 mod bluetooth;
 mod images;
@@ -34,6 +35,7 @@ pub struct Sources {
     _network: Option<network::NetworkStatus>,
     _wifi: Option<wifi::Wifi>,
     _bluetooth: Option<bluetooth::Bluetooth>,
+    _apps: Option<apps::Apps>,
     images: ImageStore,
 }
 
@@ -95,6 +97,11 @@ impl Sources {
         } else {
             None
         };
+        let apps = if topics.contains(&Topic::Apps) {
+            Some(apps::Apps::start(images.clone())?)
+        } else {
+            None
+        };
         Ok(Self {
             topics: topics.clone(),
             timer,
@@ -107,6 +114,7 @@ impl Sources {
             _network: network,
             _wifi: wifi,
             _bluetooth: bluetooth,
+            _apps: apps,
             images,
         })
     }

@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 use super::{
-    AudioDevice, AudioSession, BluetoothDevice, BluetoothDeviceId, Connection, Disk, Key,
+    App, AudioDevice, AudioSession, BluetoothDevice, BluetoothDeviceId, Connection, Disk, Key,
     KeyboardLayout, LocalTime, LockKeys, MediaSession, MediaSessionId, Memory, Modifiers, Monitor,
     MouseButton, PixelRect, Point, PowerSource, RadioState, Rgb, Theme, Throughput, Volume,
     WifiConnection, WifiNetwork, WindowId, WindowInfo,
@@ -124,6 +124,10 @@ pub enum Event {
     BluetoothDevice(BluetoothDevice),
     /// The device with this id is no longer paired.
     BluetoothDeviceRemoved(BluetoothDeviceId),
+
+    /// The applications of the Start menu, sorted by name. Always the full list: sent at
+    /// startup and after an application is installed, updated or removed.
+    Apps(Vec<App>),
 }
 
 impl Event {
@@ -157,6 +161,7 @@ impl Event {
             Event::BluetoothRadio(_)
             | Event::BluetoothDevice(_)
             | Event::BluetoothDeviceRemoved(_) => Topic::Bluetooth,
+            Event::Apps(_) => Topic::Apps,
             Event::Windows(_)
             | Event::WindowCreated(_)
             | Event::WindowDestroyed(_)
@@ -202,10 +207,11 @@ pub enum Topic {
     Audio,
     Media,
     Bluetooth,
+    Apps,
 }
 
 impl Topic {
-    pub const ALL: [Topic; 14] = [
+    pub const ALL: [Topic; 15] = [
         Topic::Time,
         Topic::Displays,
         Topic::Appearance,
@@ -220,5 +226,6 @@ impl Topic {
         Topic::Audio,
         Topic::Media,
         Topic::Bluetooth,
+        Topic::Apps,
     ];
 }

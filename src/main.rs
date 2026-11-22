@@ -59,7 +59,15 @@ fn main() -> anyhow::Result<()> {
             // Ticks and mouse moves would bury everything else. `App::handle` still logs them
             // at debug level.
             if args.watch_events && !matches!(event, Event::Tick(_) | Event::MouseMoved(_)) {
-                log::info!("{event:?}");
+                // Hundreds of applications would fill the screen on one line.
+                if let Event::Apps(apps) = &event {
+                    log::info!("Apps: {} applications", apps.len());
+                    for app in apps {
+                        log::info!("  {app:?}");
+                    }
+                } else {
+                    log::info!("{event:?}");
+                }
                 if let Event::MediaSession(session) = &event
                     && let Some(cover) = session.cover
                 {

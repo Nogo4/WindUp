@@ -68,7 +68,8 @@ impl State {
             | Event::MediaCurrent(_)
             | Event::BluetoothRadio(_)
             | Event::BluetoothDevice(_)
-            | Event::BluetoothDeviceRemoved(_) => {}
+            | Event::BluetoothDeviceRemoved(_)
+            | Event::Apps(_) => {}
         }
     }
 }

@@ -1,5 +1,6 @@
 //! The pure core: what happens (events) and what is known (state). No Win32 here.
 
+mod apps;
 mod audio;
 mod bluetooth;
 mod event;
@@ -12,6 +13,7 @@ mod state;
 mod system;
 mod time;
 
+pub use apps::App;
 pub use audio::{AudioDevice, AudioSession, Volume};
 pub use bluetooth::{BluetoothDevice, BluetoothDeviceId, BluetoothDeviceKind, RadioState};
 pub use event::{Event, Topic};
