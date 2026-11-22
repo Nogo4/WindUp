@@ -2,6 +2,7 @@
 
 mod audio;
 mod event;
+mod image;
 mod input;
 mod resources;
 mod state;
@@ -10,6 +11,7 @@ mod time;
 
 pub use audio::{AudioDevice, AudioSession, Volume};
 pub use event::{Event, Topic};
+pub use image::{Image, ImageId, Images};
 pub use input::{Key, LockKeys, Modifiers, MouseButton, Point};
 pub use resources::{Disk, KeyboardLayout, Memory, Throughput};
 pub use state::State;
