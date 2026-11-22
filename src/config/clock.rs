@@ -1,7 +1,7 @@
 use serde::Deserialize;
 
-use super::TimeFormat;
 use super::validate::{easing, font_weight, from_str, hex_color, non_negative, positive};
+use super::{Position, TimeFormat};
 use crate::render::{Color, Easing};
 
 /// The `[clock]` section.
@@ -42,17 +42,6 @@ impl Default for ClockConfig {
             animation: AnimationConfig::default(),
         }
     }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum Position {
-    TopLeft,
-    TopCenter,
-    TopRight,
-    BottomLeft,
-    BottomCenter,
-    BottomRight,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]

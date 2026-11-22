@@ -43,8 +43,8 @@ fn main() -> anyhow::Result<()> {
 
     let mut app = App::new(Box::new(DCompBackend::new(scale)?));
     if let Some(clock) = config.clock {
-        let clock = Clock::new(clock, app.backend())?;
-        app.mount(Box::new(clock), screen)?;
+        let clock = Clock::component(clock, app.backend())?;
+        app.mount(clock, screen)?;
     }
 
     let mut topics = app.topics();

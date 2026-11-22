@@ -3,17 +3,238 @@
 
 pub mod clock;
 
-use crate::model::{State, Topic};
-use crate::render::{Animation, Rect, Scene};
+use std::time::Duration;
 
-pub trait Component {
-    /// The topics whose events can change what this component shows.
+use crate::config::{Length, Position};
+use crate::model::{State, Topic};
+use crate::render::{AnimatedProperty, Animation, Easing, Rect, Scene, Size};
+
+/// What each kind of element (clock, bar, launcher…) does its own way.
+pub trait Widget {
+    /// The topics whose events can change what this widget shows.
     fn subscriptions(&self) -> &'static [Topic];
-    /// Where the component sits, in screen DIPs.
-    fn bounds(&self, screen: Rect) -> Rect;
-    fn render(&self, state: &State) -> Scene;
-    /// Played once when the component appears.
-    fn entrance(&self) -> Option<Animation> {
-        None
+    /// What the content needs, used for the dimensions set to `auto`.
+    fn natural_size(&self) -> Size;
+    /// Takes in the new state. Returns whether what the widget shows changed.
+    fn update(&mut self, state: &State) -> bool;
+    /// Draws into `area`, in layer-local DIPs.
+    fn render(&self, area: Rect) -> Scene;
+}
+
+/// A slide in from the edge the component is placed against, played once when it appears.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Entrance {
+    pub duration: Duration,
+    pub easing: Easing,
+}
+
+/// An element on screen. Where it sits and how big it is work the same for every kind of
+/// element; what it shows is up to its widget.
+pub struct Component {
+    /// Names the component in the logs.
+    pub name: String,
+    pub position: Position,
+    /// Between the component and the screen edges it is placed against.
+    pub margin: f32,
+    pub width: Length,
+    pub height: Length,
+    pub entrance: Option<Entrance>,
+    pub widget: Box<dyn Widget>,
+}
+
+impl Component {
+    pub fn subscriptions(&self) -> &'static [Topic] {
+        self.widget.subscriptions()
+    }
+
+    pub fn update(&mut self, state: &State) -> bool {
+        self.widget.update(state)
+    }
+
+    pub fn render(&self) -> Scene {
+        self.widget.render(self.area())
+    }
+
+    pub fn size(&self) -> Size {
+        let natural = self.widget.natural_size();
+        Size {
+            width: resolve(self.width, natural.width),
+            height: resolve(self.height, natural.height),
+        }
+    }
+
+    /// The layer, in screen DIPs. Each layer is a window, which clips what is drawn outside it:
+    /// the layer reaches the screen edge so the entrance can slide in from beyond it, and the
+    /// margin on the edge side is inside the layer.
+    pub fn bounds(&self, screen: Rect) -> Rect {
+        let size = self.size();
+        let margin = self.margin;
+        let height = margin + size.height;
+        let x = match self.position {
+            Position::TopLeft | Position::BottomLeft => screen.x + margin,
+            Position::TopCenter | Position::BottomCenter => {
+                screen.x + ((screen.width - size.width) / 2.0).round()
+            }
+            Position::TopRight | Position::BottomRight => {
+                screen.x + screen.width - margin - size.width
+            }
+        };
+        let y = if self.at_top() {
+            screen.y
+        } else {
+            screen.y + screen.height - height
+        };
+        Rect {
+            x,
+            y,
+            width: size.width,
+            height,
+        }
+    }
+
+    /// Where the widget draws, in layer-local DIPs.
+    fn area(&self) -> Rect {
+        let size = self.size();
+        Rect {
+            x: 0.0,
+            y: if self.at_top() { self.margin } else { 0.0 },
+            width: size.width,
+            height: size.height,
+        }
+    }
+
+    pub fn entrance(&self) -> Option<Animation> {
+        let entrance = self.entrance?;
+        if entrance.duration.is_zero() {
+            return None;
+        }
+        let distance = self.margin + self.size().height;
+        Some(Animation {
+            property: AnimatedProperty::OffsetY,
+            from: if self.at_top() { -distance } else { distance },
+            to: 0.0,
+            duration: entrance.duration,
+            easing: entrance.easing,
+        })
+    }
+
+    fn at_top(&self) -> bool {
+        matches!(
+            self.position,
+            Position::TopLeft | Position::TopCenter | Position::TopRight
+        )
+    }
+}
+
+fn resolve(length: Length, natural: f32) -> f32 {
+    match length {
+        Length::Auto => natural,
+        Length::Fixed(value) => value,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Shows nothing and needs 80 × 20 DIPs.
+    struct Blank;
+
+    impl Widget for Blank {
+        fn subscriptions(&self) -> &'static [Topic] {
+            &[]
+        }
+        fn natural_size(&self) -> Size {
+            Size {
+                width: 80.0,
+                height: 20.0,
+            }
+        }
+        fn update(&mut self, _: &State) -> bool {
+            false
+        }
+        fn render(&self, _: Rect) -> Scene {
+            Scene::new()
+        }
+    }
+
+    const SCREEN: Rect = Rect {
+        x: 0.0,
+        y: 0.0,
+        width: 1000.0,
+        height: 600.0,
+    };
+
+    fn at(position: Position) -> Component {
+        Component {
+            name: "blank".into(),
+            position,
+            margin: 10.0,
+            width: Length::Fixed(64.0),
+            height: Length::Fixed(30.0),
+            entrance: Some(Entrance {
+                duration: Duration::from_millis(250),
+                easing: Easing::Linear,
+            }),
+            widget: Box::new(Blank),
+        }
+    }
+
+    #[test]
+    fn auto_takes_the_natural_size() {
+        let mut component = at(Position::TopLeft);
+        component.width = Length::Auto;
+        assert_eq!(
+            component.size(),
+            Size {
+                width: 80.0,
+                height: 30.0
+            }
+        );
+        component.height = Length::Auto;
+        assert_eq!(component.size().height, 20.0);
+    }
+
+    #[test]
+    fn placed_against_the_configured_edge() {
+        let width = 64.0;
+        let cases = [
+            (Position::TopLeft, 10.0, 0.0),
+            (Position::TopCenter, (1000.0 - width) / 2.0, 0.0),
+            (Position::TopRight, 1000.0 - 10.0 - width, 0.0),
+            (Position::BottomLeft, 10.0, 600.0 - 40.0),
+            (Position::BottomCenter, (1000.0 - width) / 2.0, 600.0 - 40.0),
+            (Position::BottomRight, 1000.0 - 10.0 - width, 600.0 - 40.0),
+        ];
+        for (position, x, y) in cases {
+            let bounds = at(position).bounds(SCREEN);
+            assert_eq!(
+                (bounds.x, bounds.y, bounds.width, bounds.height),
+                (x, y, width, 40.0),
+                "{position:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn area_keeps_the_margin_on_the_edge_side() {
+        assert_eq!(at(Position::TopCenter).area().y, 10.0);
+        assert_eq!(at(Position::BottomCenter).area().y, 0.0);
+    }
+
+    #[test]
+    fn slides_in_from_its_edge() {
+        assert_eq!(at(Position::TopLeft).entrance().unwrap().from, -40.0);
+        assert_eq!(at(Position::BottomLeft).entrance().unwrap().from, 40.0);
+    }
+
+    #[test]
+    fn zero_duration_disables_the_entrance() {
+        let mut component = at(Position::TopLeft);
+        component.entrance = Some(Entrance {
+            duration: Duration::ZERO,
+            easing: Easing::Linear,
+        });
+        assert!(component.entrance().is_none());
     }
 }

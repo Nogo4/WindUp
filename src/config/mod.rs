@@ -1,6 +1,7 @@
 //! The TOML config. Pure: reading the file is the only I/O, everything else is unit-tested.
 
 mod clock;
+mod layout;
 mod load;
 mod paths;
 mod time_format;
@@ -8,7 +9,8 @@ mod validate;
 
 use serde::Deserialize;
 
-pub use clock::{ClockConfig, Position};
+pub use clock::ClockConfig;
+pub use layout::{Length, Position};
 pub use load::load;
 pub use paths::default_path;
 pub use time_format::TimeFormat;

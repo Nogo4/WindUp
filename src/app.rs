@@ -2,13 +2,11 @@ use std::collections::HashSet;
 
 use crate::components::Component;
 use crate::model::{Event, State, Topic};
-use crate::render::{Backend, LayerId, Rect, Scene};
+use crate::render::{Backend, LayerId, Rect};
 
 struct Mounted {
-    component: Box<dyn Component>,
+    component: Component,
     layer: LayerId,
-    /// What is currently on screen, to skip redraws that would change nothing.
-    scene: Scene,
 }
 
 /// Ties events, state, components and the rendering backend together.
@@ -31,19 +29,16 @@ impl App {
         &*self.backend
     }
 
-    pub fn mount(&mut self, component: Box<dyn Component>, screen: Rect) -> anyhow::Result<()> {
+    pub fn mount(&mut self, mut component: Component, screen: Rect) -> anyhow::Result<()> {
+        // A component created after the first events shows the current values right away.
+        component.update(&self.state);
         let layer = self.backend.create_layer(component.bounds(screen))?;
-        let scene = component.render(&self.state);
-        self.backend.draw(layer, &scene)?;
+        self.backend.draw(layer, &component.render())?;
         if let Some(animation) = component.entrance() {
             self.backend.animate(layer, &animation)?;
         }
         self.backend.commit()?;
-        self.mounted.push(Mounted {
-            component,
-            layer,
-            scene,
-        });
+        self.mounted.push(Mounted { component, layer });
         Ok(())
     }
 
@@ -62,19 +57,13 @@ impl App {
         let topic = event.topic();
         let mut changed = false;
         for mounted in &mut self.mounted {
-            if !mounted.component.subscriptions().contains(&topic) {
+            let component = &mut mounted.component;
+            if !component.subscriptions().contains(&topic) || !component.update(&self.state) {
                 continue;
             }
-            let scene = mounted.component.render(&self.state);
-            if scene == mounted.scene {
-                continue;
-            }
-            match self.backend.draw(mounted.layer, &scene) {
-                Ok(()) => {
-                    mounted.scene = scene;
-                    changed = true;
-                }
-                Err(e) => log::error!("drawing {:?}: {e:#}", mounted.layer),
+            match self.backend.draw(mounted.layer, &component.render()) {
+                Ok(()) => changed = true,
+                Err(e) => log::error!("drawing {}: {e:#}", component.name),
             }
         }
         if changed && let Err(e) = self.backend.commit() {
@@ -89,8 +78,10 @@ mod tests {
     use std::rc::Rc;
 
     use super::*;
+    use crate::components::Widget;
+    use crate::config::{Length, Position};
     use crate::model::LocalTime;
-    use crate::render::{Animation, Size, TextMeasurer, TextStyle};
+    use crate::render::{Animation, Scene, Size, TextMeasurer, TextStyle};
 
     /// Records how many times each layer was drawn.
     #[derive(Default)]
@@ -123,20 +114,29 @@ mod tests {
     }
 
     /// Shows only the minute, so a tick within the same minute changes nothing.
-    struct MinuteDisplay;
+    #[derive(Default)]
+    struct MinuteDisplay {
+        minute: Option<u8>,
+    }
 
-    impl Component for MinuteDisplay {
+    impl Widget for MinuteDisplay {
         fn subscriptions(&self) -> &'static [Topic] {
             &[Topic::Time]
         }
-        fn bounds(&self, _: Rect) -> Rect {
-            Rect::default()
+        fn natural_size(&self) -> Size {
+            Size::default()
         }
-        fn render(&self, state: &State) -> Scene {
-            let minute = state.time.map(|t| t.minute.to_string()).unwrap_or_default();
+        fn update(&mut self, state: &State) -> bool {
+            let minute = state.time.map(|t| t.minute);
+            let changed = minute != self.minute;
+            self.minute = minute;
+            changed
+        }
+        fn render(&self, area: Rect) -> Scene {
+            let minute = self.minute.map(|m| m.to_string()).unwrap_or_default();
             Scene::new().text(
                 minute,
-                Rect::default(),
+                area,
                 TextStyle {
                     family: String::new(),
                     size: 1.0,
@@ -145,6 +145,18 @@ mod tests {
                 },
                 crate::render::Color::rgba(0, 0, 0, 1.0),
             )
+        }
+    }
+
+    fn minutes() -> Component {
+        Component {
+            name: "minutes".into(),
+            position: Position::TopLeft,
+            margin: 0.0,
+            width: Length::Auto,
+            height: Length::Auto,
+            entrance: None,
+            widget: Box::new(MinuteDisplay::default()),
         }
     }
 
@@ -157,14 +169,14 @@ mod tests {
     }
 
     #[test]
-    fn redraws_only_when_the_scene_changes() {
+    fn redraws_only_when_the_widget_changes() {
         let draws = Rc::new(RefCell::new(Vec::new()));
         let backend = FakeBackend {
             draws: draws.clone(),
             layers: 0,
         };
         let mut app = App::new(Box::new(backend));
-        app.mount(Box::new(MinuteDisplay), Rect::default()).unwrap();
+        app.mount(minutes(), Rect::default()).unwrap();
         assert_eq!(draws.borrow().len(), 1, "initial draw");
 
         app.handle(tick(1, 0));
@@ -178,7 +190,7 @@ mod tests {
     fn topics_come_from_mounted_components() {
         let mut app = App::new(Box::new(FakeBackend::default()));
         assert!(app.topics().is_empty());
-        app.mount(Box::new(MinuteDisplay), Rect::default()).unwrap();
+        app.mount(minutes(), Rect::default()).unwrap();
         assert_eq!(app.topics(), HashSet::from([Topic::Time]));
     }
 }
