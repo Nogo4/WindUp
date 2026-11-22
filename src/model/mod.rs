@@ -18,7 +18,7 @@ pub use event::{Event, Topic};
 pub use image::{Image, ImageId, Images};
 pub use input::{Key, LockKeys, Modifiers, MouseButton, Point};
 pub use media::{MediaSession, MediaSessionId, PlaybackStatus, Timeline};
-pub use network::{Access, Connection, ConnectionKind};
+pub use network::{Access, Connection, ConnectionKind, WifiConnection, WifiNetwork};
 pub use resources::{Disk, KeyboardLayout, Memory, Throughput};
 pub use state::State;
 pub use system::{Mode, Monitor, PixelRect, PowerSource, Rgb, Theme, WindowId, WindowInfo};

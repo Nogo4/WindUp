@@ -28,3 +28,24 @@ pub struct Connection {
     pub name: String,
     pub access: Access,
 }
+
+/// The Wi-Fi network this PC is connected to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WifiConnection {
+    pub ssid: String,
+    /// Percentage, as the bars of the Wi-Fi icon show it.
+    pub signal: u8,
+}
+
+/// A Wi-Fi network in range.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WifiNetwork {
+    pub ssid: String,
+    /// Percentage.
+    pub signal: u8,
+    /// Asks for a password or another credential.
+    pub secured: bool,
+    /// Windows has a profile for it: it was joined before.
+    pub known: bool,
+    pub connected: bool,
+}

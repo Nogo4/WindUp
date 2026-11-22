@@ -57,6 +57,8 @@ impl State {
             | Event::Disks(_)
             | Event::Network(_)
             | Event::NetworkConnection(_)
+            | Event::Wifi(_)
+            | Event::WifiNetworks(_)
             | Event::AudioDevice(_)
             | Event::Volume(_)
             | Event::AudioSession(_)

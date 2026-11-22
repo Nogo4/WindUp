@@ -4,7 +4,7 @@ use super::{
     AudioDevice, AudioSession, BluetoothDevice, BluetoothDeviceId, Connection, Disk, Key,
     KeyboardLayout, LocalTime, LockKeys, MediaSession, MediaSessionId, Memory, Modifiers, Monitor,
     MouseButton, PixelRect, Point, PowerSource, RadioState, Rgb, Theme, Throughput, Volume,
-    WindowId, WindowInfo,
+    WifiConnection, WifiNetwork, WindowId, WindowInfo,
 };
 
 /// Everything WindUp reacts to, whatever its source.
@@ -96,6 +96,12 @@ pub enum Event {
     Network(Throughput),
     /// The connection to the Internet changed. `None` when disconnected.
     NetworkConnection(Option<Connection>),
+    /// The Wi-Fi connection or its signal changed. `None` when not connected or Wi-Fi is off.
+    /// Never sent on machines without a Wi-Fi adapter.
+    Wifi(Option<WifiConnection>),
+    /// The networks in range, strongest first, after each scan Windows makes. Empty when
+    /// Wi-Fi is off.
+    WifiNetworks(Vec<WifiNetwork>),
 
     /// The default output device. `None` when there is none (all unplugged or disabled).
     AudioDevice(Option<AudioDevice>),
@@ -137,7 +143,10 @@ impl Event {
             | Event::ShellRestarted
             | Event::Idle(_) => Topic::Session,
             Event::Cpu(_) | Event::Memory(_) | Event::Disks(_) => Topic::Resources,
-            Event::Network(_) | Event::NetworkConnection(_) => Topic::Network,
+            Event::Network(_)
+            | Event::NetworkConnection(_)
+            | Event::Wifi(_)
+            | Event::WifiNetworks(_) => Topic::Network,
             Event::AudioDevice(_)
             | Event::Volume(_)
             | Event::AudioSession(_)

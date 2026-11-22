@@ -10,6 +10,7 @@ mod notify;
 mod poll;
 mod queue;
 mod timer;
+mod wifi;
 mod winevent;
 mod winrt;
 
@@ -31,6 +32,7 @@ pub struct Sources {
     _audio: Option<audio::Audio>,
     _media: Option<media::Media>,
     _network: Option<network::NetworkStatus>,
+    _wifi: Option<wifi::Wifi>,
     _bluetooth: Option<bluetooth::Bluetooth>,
     images: ImageStore,
 }
@@ -83,6 +85,11 @@ impl Sources {
         } else {
             None
         };
+        let wifi = if topics.contains(&Topic::Network) {
+            Some(wifi::Wifi::start()?)
+        } else {
+            None
+        };
         let bluetooth = if topics.contains(&Topic::Bluetooth) {
             Some(bluetooth::Bluetooth::start()?)
         } else {
@@ -98,6 +105,7 @@ impl Sources {
             _audio: audio,
             _media: media,
             _network: network,
+            _wifi: wifi,
             _bluetooth: bluetooth,
             images,
         })
