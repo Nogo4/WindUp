@@ -10,6 +10,7 @@ mod poll;
 mod queue;
 mod timer;
 mod winevent;
+mod winrt;
 
 use std::collections::HashSet;
 

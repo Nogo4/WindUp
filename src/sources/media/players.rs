@@ -16,6 +16,7 @@ use super::{Command, Part, duration, system_time};
 use crate::model::{Event, Image, MediaSession, MediaSessionId, PlaybackStatus, Timeline};
 use crate::sources::images::ImageStore;
 use crate::sources::queue;
+use crate::sources::winrt::forward;
 
 /// Covers are a few dozen KB: anything far bigger is not worth holding.
 const MAX_COVER_BYTES: u64 = 16 * 1024 * 1024;
@@ -43,8 +44,8 @@ impl Players {
     pub fn attach(images: ImageStore, commands: Sender<Command>) -> windows::core::Result<Self> {
         let manager = Manager::RequestAsync()?.join()?;
         let tokens = [
-            manager.SessionsChanged(&notify(&commands, || Command::SessionsChanged))?,
-            manager.CurrentSessionChanged(&notify(&commands, || Command::CurrentChanged))?,
+            manager.SessionsChanged(&forward(&commands, || Command::SessionsChanged))?,
+            manager.CurrentSessionChanged(&forward(&commands, || Command::CurrentChanged))?,
         ];
         let mut players = Self {
             manager,
@@ -226,28 +227,12 @@ impl Drop for Players {
     }
 }
 
-/// A handler that only hands a command to the media thread: it runs on the WinRT thread pool.
-fn notify<S, A>(
-    commands: &Sender<Command>,
-    command: impl Fn() -> Command + Send + 'static,
-) -> TypedEventHandler<S, A>
-where
-    S: windows::core::RuntimeType + 'static,
-    A: windows::core::RuntimeType + 'static,
-{
-    let commands = commands.clone();
-    TypedEventHandler::new(move |_, _| {
-        let _ = commands.send(command());
-        Ok(())
-    })
-}
-
 fn changed<A: windows::core::RuntimeType + 'static>(
     commands: &Sender<Command>,
     id: MediaSessionId,
     part: Part,
 ) -> TypedEventHandler<Session, A> {
-    notify(commands, move || Command::Changed(id, part))
+    forward(commands, move || Command::Changed(id, part))
 }
 
 fn read_properties(
