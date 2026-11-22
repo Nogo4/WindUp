@@ -14,7 +14,7 @@ use windows::Win32::Foundation::{LPARAM, WPARAM};
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::WindowsAndMessaging::{MSG, PostThreadMessageW, WM_APP};
 
-use crate::model::{Event, WindowId};
+use crate::model::Event;
 
 const WM_WAKE: u32 = WM_APP;
 
@@ -66,13 +66,10 @@ impl Pending {
     }
 
     fn push(&mut self, event: Event) {
-        // Only the latest position or title matters: dragging a window reports dozens of
-        // intermediate bounds between two passes of the loop.
-        if let Some(id) = latest_only(&event) {
-            self.0.retain(|old| {
-                latest_only(old) != Some(id)
-                    || std::mem::discriminant(old) != std::mem::discriminant(&event)
-            });
+        // Only the latest position or title matters: dragging a window, or just moving the
+        // mouse, reports dozens of intermediate values between two passes of the loop.
+        if latest_only(&event) {
+            self.0.retain(|old| !supersedes(&event, old));
             self.0.push(event);
             return;
         }
@@ -84,18 +81,27 @@ impl Pending {
     }
 }
 
-/// The window whose earlier event of the same kind this one makes obsolete.
-fn latest_only(event: &Event) -> Option<WindowId> {
-    match event {
-        Event::WindowMoved(id, _) | Event::WindowTitleChanged(id, _) => Some(*id),
-        _ => None,
+fn latest_only(event: &Event) -> bool {
+    matches!(
+        event,
+        Event::WindowMoved(..) | Event::WindowTitleChanged(..) | Event::MouseMoved(_)
+    )
+}
+
+/// Whether `new` makes `old` obsolete.
+fn supersedes(new: &Event, old: &Event) -> bool {
+    match (new, old) {
+        (Event::WindowMoved(a, _), Event::WindowMoved(b, _))
+        | (Event::WindowTitleChanged(a, _), Event::WindowTitleChanged(b, _)) => a == b,
+        (Event::MouseMoved(_), Event::MouseMoved(_)) => true,
+        _ => false,
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::PixelRect;
+    use crate::model::{PixelRect, Point, WindowId};
 
     #[test]
     fn drops_repeats_only_when_consecutive() {
@@ -141,5 +147,15 @@ mod tests {
                 Event::WindowMoved(WindowId(1), rect(3)),
             ]
         );
+    }
+
+    #[test]
+    fn keeps_only_the_latest_mouse_position() {
+        let at = |x| Point { x, y: 0 };
+        let mut pending = Pending::default();
+        for event in [Event::MouseMoved(at(1)), Event::MouseMoved(at(2))] {
+            pending.push(event);
+        }
+        assert_eq!(pending.0, [Event::MouseMoved(at(2))]);
     }
 }

@@ -56,8 +56,9 @@ fn main() -> anyhow::Result<()> {
     log::info!("WindUp started, Ctrl+C to quit");
     message_loop::run(|msg| {
         sources.translate(msg, |event| {
-            // Ticks would bury everything else, one per second.
-            if args.watch_events && !matches!(event, Event::Tick(_)) {
+            // Ticks and mouse moves would bury everything else. `App::handle` still logs them
+            // at debug level.
+            if args.watch_events && !matches!(event, Event::Tick(_) | Event::MouseMoved(_)) {
                 log::info!("{event:?}");
             }
             app.handle(event);

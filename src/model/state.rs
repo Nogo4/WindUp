@@ -42,7 +42,14 @@ impl State {
             | Event::WindowTitleChanged(..)
             | Event::WindowCloaked(_)
             | Event::WindowUncloaked(_)
-            | Event::WindowFlash(_) => {}
+            | Event::WindowFlash(_)
+            | Event::KeyDown(_)
+            | Event::KeyUp(_)
+            | Event::Modifiers(_)
+            | Event::LockKeys(_)
+            | Event::MouseButton { .. }
+            | Event::MouseWheel { .. }
+            | Event::MouseMoved(_) => {}
         }
     }
 }

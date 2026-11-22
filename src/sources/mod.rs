@@ -1,5 +1,6 @@
 //! Event sources. Each one turns a Windows mechanism (timer, hook, notification...) into `Event`s.
 
+mod input;
 mod notify;
 mod queue;
 mod timer;
@@ -17,6 +18,7 @@ pub struct Sources {
     timer: Option<timer::ClockTimer>,
     _notify: Option<notify::NotifyWindow>,
     _windows: Option<winevent::WindowEvents>,
+    _input: Option<input::InputHooks>,
 }
 
 impl Sources {
@@ -37,11 +39,21 @@ impl Sources {
         let windows = topics
             .contains(&Topic::Windows)
             .then(winevent::WindowEvents::start);
+        let (keyboard, mouse) = (
+            topics.contains(&Topic::Keyboard),
+            topics.contains(&Topic::Mouse),
+        );
+        let input = if keyboard || mouse {
+            Some(input::InputHooks::start(keyboard, mouse)?)
+        } else {
+            None
+        };
         Ok(Self {
             topics: topics.clone(),
             timer,
             _notify: notify,
             _windows: windows,
+            _input: input,
         })
     }
 

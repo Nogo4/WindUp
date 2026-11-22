@@ -1,6 +1,9 @@
 use std::path::PathBuf;
 
-use super::{LocalTime, Monitor, PixelRect, PowerSource, Rgb, Theme, WindowId, WindowInfo};
+use super::{
+    Key, LocalTime, LockKeys, Modifiers, Monitor, MouseButton, PixelRect, Point, PowerSource, Rgb,
+    Theme, WindowId, WindowInfo,
+};
 
 /// Everything WindUp reacts to, whatever its source.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -57,6 +60,28 @@ pub enum Event {
     WindowUncloaked(WindowId),
     /// A window asks for attention (its taskbar button would flash).
     WindowFlash(WindowId),
+
+    /// Sent once per press: holding the key does not repeat it.
+    KeyDown(Key),
+    KeyUp(Key),
+    /// Sent when one of them changes, and at startup.
+    Modifiers(Modifiers),
+    /// Sent when one of them changes, and at startup.
+    LockKeys(LockKeys),
+
+    MouseButton {
+        button: MouseButton,
+        pressed: bool,
+        at: Point,
+    },
+    /// In multiples of 120 for a classic wheel notch; positive is away from the user, or to the
+    /// right when horizontal.
+    MouseWheel {
+        delta: i16,
+        horizontal: bool,
+        at: Point,
+    },
+    MouseMoved(Point),
 }
 
 impl Event {
@@ -87,6 +112,12 @@ impl Event {
             | Event::WindowCloaked(_)
             | Event::WindowUncloaked(_)
             | Event::WindowFlash(_) => Topic::Windows,
+            Event::KeyDown(_) | Event::KeyUp(_) | Event::Modifiers(_) | Event::LockKeys(_) => {
+                Topic::Keyboard
+            }
+            Event::MouseButton { .. } | Event::MouseWheel { .. } | Event::MouseMoved(_) => {
+                Topic::Mouse
+            }
         }
     }
 }
@@ -102,10 +133,12 @@ pub enum Topic {
     Devices,
     Session,
     Windows,
+    Keyboard,
+    Mouse,
 }
 
 impl Topic {
-    pub const ALL: [Topic; 7] = [
+    pub const ALL: [Topic; 9] = [
         Topic::Time,
         Topic::Displays,
         Topic::Appearance,
@@ -113,5 +146,7 @@ impl Topic {
         Topic::Devices,
         Topic::Session,
         Topic::Windows,
+        Topic::Keyboard,
+        Topic::Mouse,
     ];
 }
