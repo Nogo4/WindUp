@@ -1,6 +1,7 @@
 //! The pure core: what happens (events) and what is known (state). No Win32 here.
 
 mod audio;
+mod bluetooth;
 mod event;
 mod image;
 mod input;
@@ -12,6 +13,7 @@ mod system;
 mod time;
 
 pub use audio::{AudioDevice, AudioSession, Volume};
+pub use bluetooth::{BluetoothDevice, BluetoothDeviceId, BluetoothDeviceKind, RadioState};
 pub use event::{Event, Topic};
 pub use image::{Image, ImageId, Images};
 pub use input::{Key, LockKeys, Modifiers, MouseButton, Point};

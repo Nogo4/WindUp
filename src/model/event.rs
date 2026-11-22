@@ -1,9 +1,10 @@
 use std::path::PathBuf;
 
 use super::{
-    AudioDevice, AudioSession, Connection, Disk, Key, KeyboardLayout, LocalTime, LockKeys,
-    MediaSession, MediaSessionId, Memory, Modifiers, Monitor, MouseButton, PixelRect, Point,
-    PowerSource, Rgb, Theme, Throughput, Volume, WindowId, WindowInfo,
+    AudioDevice, AudioSession, BluetoothDevice, BluetoothDeviceId, Connection, Disk, Key,
+    KeyboardLayout, LocalTime, LockKeys, MediaSession, MediaSessionId, Memory, Modifiers, Monitor,
+    MouseButton, PixelRect, Point, PowerSource, RadioState, Rgb, Theme, Throughput, Volume,
+    WindowId, WindowInfo,
 };
 
 /// Everything WindUp reacts to, whatever its source.
@@ -111,6 +112,12 @@ pub enum Event {
     MediaSessionEnded(MediaSessionId),
     /// The player Windows shows first in its media panel, `None` when nothing plays.
     MediaCurrent(Option<MediaSessionId>),
+
+    BluetoothRadio(RadioState),
+    /// A paired device, at startup or when paired, or its name or connection changed.
+    BluetoothDevice(BluetoothDevice),
+    /// The device with this id is no longer paired.
+    BluetoothDeviceRemoved(BluetoothDeviceId),
 }
 
 impl Event {
@@ -138,6 +145,9 @@ impl Event {
             Event::MediaSession(_) | Event::MediaSessionEnded(_) | Event::MediaCurrent(_) => {
                 Topic::Media
             }
+            Event::BluetoothRadio(_)
+            | Event::BluetoothDevice(_)
+            | Event::BluetoothDeviceRemoved(_) => Topic::Bluetooth,
             Event::Windows(_)
             | Event::WindowCreated(_)
             | Event::WindowDestroyed(_)
@@ -182,10 +192,11 @@ pub enum Topic {
     Network,
     Audio,
     Media,
+    Bluetooth,
 }
 
 impl Topic {
-    pub const ALL: [Topic; 13] = [
+    pub const ALL: [Topic; 14] = [
         Topic::Time,
         Topic::Displays,
         Topic::Appearance,
@@ -199,5 +210,6 @@ impl Topic {
         Topic::Network,
         Topic::Audio,
         Topic::Media,
+        Topic::Bluetooth,
     ];
 }

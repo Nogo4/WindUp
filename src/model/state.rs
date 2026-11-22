@@ -63,7 +63,10 @@ impl State {
             | Event::AudioSessionEnded(_)
             | Event::MediaSession(_)
             | Event::MediaSessionEnded(_)
-            | Event::MediaCurrent(_) => {}
+            | Event::MediaCurrent(_)
+            | Event::BluetoothRadio(_)
+            | Event::BluetoothDevice(_)
+            | Event::BluetoothDeviceRemoved(_) => {}
         }
     }
 }
