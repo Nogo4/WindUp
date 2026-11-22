@@ -1,5 +1,6 @@
 //! Images received from Windows (album covers...), kept aside so events only carry an id.
 
+use std::collections::HashMap;
 use std::fmt;
 use std::sync::Arc;
 
@@ -22,7 +23,6 @@ impl fmt::Debug for Image {
 }
 
 struct Entry {
-    id: ImageId,
     image: Image,
     users: usize,
 }
@@ -31,44 +31,39 @@ struct Entry {
 #[derive(Default)]
 pub struct Images {
     next: u64,
-    entries: Vec<Entry>,
+    entries: HashMap<ImageId, Entry>,
+    /// Hundreds of images can be alive at once (an icon per installed application).
+    by_bytes: HashMap<Arc<[u8]>, ImageId>,
 }
 
 impl Images {
     /// The same bytes always get the same id, so an unchanged cover does not look like a new
-    /// one. Only a handful of images are alive at once: a linear search is enough.
+    /// one.
     pub fn add(&mut self, image: Image) -> ImageId {
-        if let Some(entry) = self
-            .entries
-            .iter_mut()
-            .find(|e| e.image.bytes == image.bytes)
-        {
-            entry.users += 1;
-            return entry.id;
+        if let Some(id) = self.by_bytes.get(&image.bytes) {
+            if let Some(entry) = self.entries.get_mut(id) {
+                entry.users += 1;
+            }
+            return *id;
         }
         let id = ImageId(self.next);
         self.next += 1;
-        self.entries.push(Entry {
-            id,
-            image,
-            users: 1,
-        });
+        self.by_bytes.insert(image.bytes.clone(), id);
+        self.entries.insert(id, Entry { image, users: 1 });
         id
     }
 
     /// `None` once every user released it: an event can outlive its image.
     pub fn get(&self, id: ImageId) -> Option<Image> {
-        self.entries
-            .iter()
-            .find(|e| e.id == id)
-            .map(|e| e.image.clone())
+        self.entries.get(&id).map(|e| e.image.clone())
     }
 
     pub fn release(&mut self, id: ImageId) {
-        if let Some(index) = self.entries.iter().position(|e| e.id == id) {
-            self.entries[index].users -= 1;
-            if self.entries[index].users == 0 {
-                self.entries.swap_remove(index);
+        if let Some(entry) = self.entries.get_mut(&id) {
+            entry.users -= 1;
+            if entry.users == 0 {
+                self.by_bytes.remove(&entry.image.bytes);
+                self.entries.remove(&id);
             }
         }
     }
