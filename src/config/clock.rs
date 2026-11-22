@@ -1,7 +1,7 @@
 use serde::Deserialize;
 
-use super::validate::{easing, font_weight, from_str, hex_color, non_negative, positive};
-use super::{Position, TimeFormat};
+use super::validate::{easing, font_weight, from_str, hex_color, length, non_negative, positive};
+use super::{Length, Position, TimeFormat};
 use crate::render::{Color, Easing};
 
 /// The `[clock]` section.
@@ -13,8 +13,13 @@ pub struct ClockConfig {
     pub position: Position,
     #[serde(deserialize_with = "non_negative")]
     pub margin: f32,
-    #[serde(deserialize_with = "positive")]
-    pub height: f32,
+    /// `auto`: as wide as the time, plus the padding.
+    #[serde(deserialize_with = "length")]
+    pub width: Length,
+    /// `auto`: as tall as the text, plus the padding.
+    #[serde(deserialize_with = "length")]
+    pub height: Length,
+    /// Around the time, for the dimensions set to `auto`.
     #[serde(deserialize_with = "non_negative")]
     pub padding: f32,
     #[serde(deserialize_with = "non_negative")]
@@ -33,7 +38,8 @@ impl Default for ClockConfig {
             format: TimeFormat::default(),
             position: Position::TopCenter,
             margin: 12.0,
-            height: 40.0,
+            width: Length::Auto,
+            height: Length::Fixed(40.0),
             padding: 24.0,
             radius: 10.0,
             background: Color::rgba(0x1e, 0x1e, 0x2e, 0.6),
@@ -106,6 +112,7 @@ mod tests {
             format = "%H:%M"
             position = "bottom-right"
             margin = 8
+            width = "auto"
             height = 32.5
             padding = 16
             radius = 0
@@ -124,10 +131,8 @@ mod tests {
         );
         assert_eq!(c.format, "%H:%M".parse().unwrap());
         assert_eq!(c.position, Position::BottomRight);
-        assert_eq!(
-            (c.margin, c.height, c.padding, c.radius),
-            (8.0, 32.5, 16.0, 0.0)
-        );
+        assert_eq!((c.width, c.height), (Length::Auto, Length::Fixed(32.5)));
+        assert_eq!((c.margin, c.padding, c.radius), (8.0, 16.0, 0.0));
         assert_eq!(
             c.background,
             Color::rgba(0x11, 0x22, 0x33, 0x44 as f32 / 255.0)
@@ -148,6 +153,16 @@ mod tests {
                 easing: Easing::Linear
             }
         );
+    }
+
+    #[test]
+    fn sizes_are_numbers_or_auto() {
+        let c = clock(
+            "[clock]
+width = 120
+height = \"auto\"",
+        );
+        assert_eq!((c.width, c.height), (Length::Fixed(120.0), Length::Auto));
     }
 
     #[test]

@@ -4,6 +4,7 @@
 use serde::Deserialize;
 use serde::de::{self, Deserializer};
 
+use super::Length;
 use crate::render::{Color, Easing};
 
 pub fn from_str<'de, D: Deserializer<'de>, T: std::str::FromStr<Err = String>>(
@@ -24,6 +25,24 @@ pub fn easing<'de, D: Deserializer<'de>>(d: D) -> Result<Easing, D::Error> {
         "linear" => Ok(Easing::Linear),
         "ease-out-cubic" => Ok(Easing::EaseOutCubic),
         other => Err(de::Error::unknown_variant(other, NAMES)),
+    }
+}
+
+/// A number of DIPs, or `"auto"`.
+pub fn length<'de, D: Deserializer<'de>>(d: D) -> Result<Length, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Raw {
+        Number(f32),
+        Word(String),
+    }
+    match Raw::deserialize(d).map_err(|_| de::Error::custom("expected a number or \"auto\""))? {
+        Raw::Word(word) if word == "auto" => Ok(Length::Auto),
+        Raw::Word(word) => Err(de::Error::custom(format!(
+            "`{word}` is not a size: use a number or \"auto\""
+        ))),
+        Raw::Number(value) if value > 0.0 => Ok(Length::Fixed(value)),
+        Raw::Number(value) => Err(de::Error::custom(format!("{value} must be greater than 0"))),
     }
 }
 

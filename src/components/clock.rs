@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use super::{Component, Entrance, Widget};
-use crate::config::{ClockConfig, Length, TimeFormat};
+use crate::config::{ClockConfig, TimeFormat};
 use crate::model::{LocalTime, State, Topic};
 use crate::render::*;
 
@@ -53,8 +53,8 @@ impl Clock {
             name: "clock".into(),
             position: config.position,
             margin: config.margin,
-            width: Length::Auto,
-            height: Length::Fixed(config.height),
+            width: config.width,
+            height: config.height,
             entrance: Some(Entrance {
                 duration: Duration::from_millis(config.animation.duration),
                 easing: config.animation.easing,
@@ -170,5 +170,14 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(clock(config).size().width, 5.0 * 8.0 + 2.0 * 5.0);
+    }
+
+    #[test]
+    fn fixed_sizes_ignore_the_text() {
+        let config = ClockConfig {
+            width: crate::config::Length::Fixed(200.0),
+            ..Default::default()
+        };
+        assert_eq!(clock(config).size().width, 200.0);
     }
 }
