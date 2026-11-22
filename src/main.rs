@@ -60,6 +60,11 @@ fn main() -> anyhow::Result<()> {
             // at debug level.
             if args.watch_events && !matches!(event, Event::Tick(_) | Event::MouseMoved(_)) {
                 log::info!("{event:?}");
+                if let Event::MediaSession(session) = &event
+                    && let Some(cover) = session.cover
+                {
+                    log::info!("  {cover:?}: {:?}", sources.images().get(cover));
+                }
             }
             app.handle(event);
         });

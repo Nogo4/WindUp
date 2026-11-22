@@ -1,7 +1,9 @@
 //! Event sources. Each one turns a Windows mechanism (timer, hook, notification...) into `Event`s.
 
 mod audio;
+mod images;
 mod input;
+mod media;
 mod notify;
 mod poll;
 mod queue;
@@ -13,6 +15,7 @@ use std::collections::HashSet;
 use windows::Win32::UI::WindowsAndMessaging::MSG;
 
 use crate::model::{Event, Topic};
+pub use images::ImageStore;
 
 /// The sources running for the current set of subscribed topics.
 pub struct Sources {
@@ -23,6 +26,8 @@ pub struct Sources {
     _input: Option<input::InputHooks>,
     poller: Option<poll::Poller>,
     _audio: Option<audio::Audio>,
+    _media: Option<media::Media>,
+    images: ImageStore,
 }
 
 impl Sources {
@@ -62,6 +67,12 @@ impl Sources {
         } else {
             None
         };
+        let images = ImageStore::default();
+        let media = if topics.contains(&Topic::Media) {
+            Some(media::Media::start(images.clone())?)
+        } else {
+            None
+        };
         Ok(Self {
             topics: topics.clone(),
             timer,
@@ -70,7 +81,14 @@ impl Sources {
             _input: input,
             poller,
             _audio: audio,
+            _media: media,
+            images,
         })
+    }
+
+    /// Where the images that events refer to by id can be fetched.
+    pub fn images(&self) -> &ImageStore {
+        &self.images
     }
 
     /// Turns a message pulled from the loop into the events of the sources owning it.

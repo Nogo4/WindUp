@@ -1,9 +1,9 @@
 use std::path::PathBuf;
 
 use super::{
-    AudioDevice, AudioSession, Disk, Key, KeyboardLayout, LocalTime, LockKeys, Memory, Modifiers,
-    Monitor, MouseButton, PixelRect, Point, PowerSource, Rgb, Theme, Throughput, Volume, WindowId,
-    WindowInfo,
+    AudioDevice, AudioSession, Disk, Key, KeyboardLayout, LocalTime, LockKeys, MediaSession,
+    MediaSessionId, Memory, Modifiers, Monitor, MouseButton, PixelRect, Point, PowerSource, Rgb,
+    Theme, Throughput, Volume, WindowId, WindowInfo,
 };
 
 /// Everything WindUp reacts to, whatever its source.
@@ -102,6 +102,13 @@ pub enum Event {
     AudioSession(AudioSession),
     /// The session with this id is gone (application closed, or default device changed).
     AudioSessionEnded(String),
+
+    /// A player appeared, or its track, playback state, position or cover changed.
+    MediaSession(MediaSession),
+    /// The player with this id is gone.
+    MediaSessionEnded(MediaSessionId),
+    /// The player Windows shows first in its media panel, `None` when nothing plays.
+    MediaCurrent(Option<MediaSessionId>),
 }
 
 impl Event {
@@ -126,6 +133,9 @@ impl Event {
             | Event::Volume(_)
             | Event::AudioSession(_)
             | Event::AudioSessionEnded(_) => Topic::Audio,
+            Event::MediaSession(_) | Event::MediaSessionEnded(_) | Event::MediaCurrent(_) => {
+                Topic::Media
+            }
             Event::Windows(_)
             | Event::WindowCreated(_)
             | Event::WindowDestroyed(_)
@@ -169,10 +179,11 @@ pub enum Topic {
     Resources,
     Network,
     Audio,
+    Media,
 }
 
 impl Topic {
-    pub const ALL: [Topic; 12] = [
+    pub const ALL: [Topic; 13] = [
         Topic::Time,
         Topic::Displays,
         Topic::Appearance,
@@ -185,5 +196,6 @@ impl Topic {
         Topic::Resources,
         Topic::Network,
         Topic::Audio,
+        Topic::Media,
     ];
 }

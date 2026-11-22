@@ -89,6 +89,7 @@ fn latest_only(event: &Event) -> bool {
             | Event::MouseMoved(_)
             | Event::Volume(_)
             | Event::AudioSession(_)
+            | Event::MediaSession(_)
     )
 }
 
@@ -98,6 +99,7 @@ fn supersedes(new: &Event, old: &Event) -> bool {
         (Event::WindowMoved(a, _), Event::WindowMoved(b, _))
         | (Event::WindowTitleChanged(a, _), Event::WindowTitleChanged(b, _)) => a == b,
         (Event::AudioSession(a), Event::AudioSession(b)) => a.id == b.id,
+        (Event::MediaSession(a), Event::MediaSession(b)) => a.id == b.id,
         (Event::MouseMoved(_), Event::MouseMoved(_)) | (Event::Volume(_), Event::Volume(_)) => true,
         _ => false,
     }

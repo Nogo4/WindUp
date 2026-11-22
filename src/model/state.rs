@@ -59,7 +59,10 @@ impl State {
             | Event::AudioDevice(_)
             | Event::Volume(_)
             | Event::AudioSession(_)
-            | Event::AudioSessionEnded(_) => {}
+            | Event::AudioSessionEnded(_)
+            | Event::MediaSession(_)
+            | Event::MediaSessionEnded(_)
+            | Event::MediaCurrent(_) => {}
         }
     }
 }
