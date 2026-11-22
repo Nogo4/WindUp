@@ -46,6 +46,9 @@ mod tests {
             network("cafe", 70, false),
             network("box", 60, false),
         ]);
-        assert_eq!(merged, [network("cafe", 70, false), network("box", 60, true)]);
+        assert_eq!(
+            merged,
+            [network("cafe", 70, false), network("box", 60, true)]
+        );
     }
 }

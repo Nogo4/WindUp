@@ -107,7 +107,10 @@ impl Client {
         check(unsafe { WlanGetAvailableNetworkList(self.handle, interface, 0, None, &mut list) })?;
         let list = Owned(list);
         let items = unsafe {
-            std::slice::from_raw_parts((*list.0).Network.as_ptr(), (*list.0).dwNumberOfItems as usize)
+            std::slice::from_raw_parts(
+                (*list.0).Network.as_ptr(),
+                (*list.0).dwNumberOfItems as usize,
+            )
         };
         Ok(items
             .iter()
