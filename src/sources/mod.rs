@@ -4,6 +4,7 @@ mod audio;
 mod images;
 mod input;
 mod media;
+mod network;
 mod notify;
 mod poll;
 mod queue;
@@ -27,6 +28,7 @@ pub struct Sources {
     poller: Option<poll::Poller>,
     _audio: Option<audio::Audio>,
     _media: Option<media::Media>,
+    _network: Option<network::NetworkStatus>,
     images: ImageStore,
 }
 
@@ -73,6 +75,11 @@ impl Sources {
         } else {
             None
         };
+        let network = if topics.contains(&Topic::Network) {
+            Some(network::NetworkStatus::start()?)
+        } else {
+            None
+        };
         Ok(Self {
             topics: topics.clone(),
             timer,
@@ -82,6 +89,7 @@ impl Sources {
             poller,
             _audio: audio,
             _media: media,
+            _network: network,
             images,
         })
     }

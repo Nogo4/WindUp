@@ -56,6 +56,7 @@ impl State {
             | Event::Memory(_)
             | Event::Disks(_)
             | Event::Network(_)
+            | Event::NetworkConnection(_)
             | Event::AudioDevice(_)
             | Event::Volume(_)
             | Event::AudioSession(_)

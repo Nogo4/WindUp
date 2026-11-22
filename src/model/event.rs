@@ -1,9 +1,9 @@
 use std::path::PathBuf;
 
 use super::{
-    AudioDevice, AudioSession, Disk, Key, KeyboardLayout, LocalTime, LockKeys, MediaSession,
-    MediaSessionId, Memory, Modifiers, Monitor, MouseButton, PixelRect, Point, PowerSource, Rgb,
-    Theme, Throughput, Volume, WindowId, WindowInfo,
+    AudioDevice, AudioSession, Connection, Disk, Key, KeyboardLayout, LocalTime, LockKeys,
+    MediaSession, MediaSessionId, Memory, Modifiers, Monitor, MouseButton, PixelRect, Point,
+    PowerSource, Rgb, Theme, Throughput, Volume, WindowId, WindowInfo,
 };
 
 /// Everything WindUp reacts to, whatever its source.
@@ -93,6 +93,8 @@ pub enum Event {
     Memory(Memory),
     Disks(Vec<Disk>),
     Network(Throughput),
+    /// The connection to the Internet changed. `None` when disconnected.
+    NetworkConnection(Option<Connection>),
 
     /// The default output device. `None` when there is none (all unplugged or disabled).
     AudioDevice(Option<AudioDevice>),
@@ -128,7 +130,7 @@ impl Event {
             | Event::ShellRestarted
             | Event::Idle(_) => Topic::Session,
             Event::Cpu(_) | Event::Memory(_) | Event::Disks(_) => Topic::Resources,
-            Event::Network(_) => Topic::Network,
+            Event::Network(_) | Event::NetworkConnection(_) => Topic::Network,
             Event::AudioDevice(_)
             | Event::Volume(_)
             | Event::AudioSession(_)
