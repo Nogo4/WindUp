@@ -2,6 +2,7 @@
 
 mod input;
 mod notify;
+mod poll;
 mod queue;
 mod timer;
 mod winevent;
@@ -19,6 +20,7 @@ pub struct Sources {
     _notify: Option<notify::NotifyWindow>,
     _windows: Option<winevent::WindowEvents>,
     _input: Option<input::InputHooks>,
+    poller: Option<poll::Poller>,
 }
 
 impl Sources {
@@ -48,12 +50,18 @@ impl Sources {
         } else {
             None
         };
+        let poller = if poll::TOPICS.iter().any(|topic| topics.contains(topic)) {
+            Some(poll::Poller::start(topics)?)
+        } else {
+            None
+        };
         Ok(Self {
             topics: topics.clone(),
             timer,
             _notify: notify,
             _windows: windows,
             _input: input,
+            poller,
         })
     }
 
@@ -61,6 +69,9 @@ impl Sources {
     pub fn translate(&self, msg: &MSG, mut emit: impl FnMut(Event)) {
         if let Some(event) = self.timer.as_ref().and_then(|t| t.translate(msg)) {
             emit(event);
+        }
+        if let Some(poller) = &self.poller {
+            poller.translate(msg).into_iter().for_each(&mut emit);
         }
         if queue::is_wake(msg) {
             for event in queue::drain() {

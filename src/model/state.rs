@@ -49,7 +49,13 @@ impl State {
             | Event::LockKeys(_)
             | Event::MouseButton { .. }
             | Event::MouseWheel { .. }
-            | Event::MouseMoved(_) => {}
+            | Event::MouseMoved(_)
+            | Event::KeyboardLayout(_)
+            | Event::Idle(_)
+            | Event::Cpu(_)
+            | Event::Memory(_)
+            | Event::Disks(_)
+            | Event::Network(_) => {}
         }
     }
 }

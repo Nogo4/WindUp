@@ -1,8 +1,8 @@
 use std::path::PathBuf;
 
 use super::{
-    Key, LocalTime, LockKeys, Modifiers, Monitor, MouseButton, PixelRect, Point, PowerSource, Rgb,
-    Theme, WindowId, WindowInfo,
+    Disk, Key, KeyboardLayout, LocalTime, LockKeys, Memory, Modifiers, Monitor, MouseButton,
+    PixelRect, Point, PowerSource, Rgb, Theme, Throughput, WindowId, WindowInfo,
 };
 
 /// Everything WindUp reacts to, whatever its source.
@@ -82,6 +82,16 @@ pub enum Event {
         at: Point,
     },
     MouseMoved(Point),
+
+    /// The layout of the focused window: each window has its own input language.
+    KeyboardLayout(KeyboardLayout),
+    /// Seconds since the last keyboard or mouse input, from any application.
+    Idle(u32),
+    /// Total CPU usage in percent.
+    Cpu(u8),
+    Memory(Memory),
+    Disks(Vec<Disk>),
+    Network(Throughput),
 }
 
 impl Event {
@@ -96,7 +106,12 @@ impl Event {
             | Event::Suspend
             | Event::Resume => Topic::Power,
             Event::DriveAdded(_) | Event::DriveRemoved(_) | Event::DevicesChanged => Topic::Devices,
-            Event::SessionLocked | Event::SessionUnlocked | Event::ShellRestarted => Topic::Session,
+            Event::SessionLocked
+            | Event::SessionUnlocked
+            | Event::ShellRestarted
+            | Event::Idle(_) => Topic::Session,
+            Event::Cpu(_) | Event::Memory(_) | Event::Disks(_) => Topic::Resources,
+            Event::Network(_) => Topic::Network,
             Event::Windows(_)
             | Event::WindowCreated(_)
             | Event::WindowDestroyed(_)
@@ -112,9 +127,11 @@ impl Event {
             | Event::WindowCloaked(_)
             | Event::WindowUncloaked(_)
             | Event::WindowFlash(_) => Topic::Windows,
-            Event::KeyDown(_) | Event::KeyUp(_) | Event::Modifiers(_) | Event::LockKeys(_) => {
-                Topic::Keyboard
-            }
+            Event::KeyDown(_)
+            | Event::KeyUp(_)
+            | Event::Modifiers(_)
+            | Event::LockKeys(_)
+            | Event::KeyboardLayout(_) => Topic::Keyboard,
             Event::MouseButton { .. } | Event::MouseWheel { .. } | Event::MouseMoved(_) => {
                 Topic::Mouse
             }
@@ -135,10 +152,12 @@ pub enum Topic {
     Windows,
     Keyboard,
     Mouse,
+    Resources,
+    Network,
 }
 
 impl Topic {
-    pub const ALL: [Topic; 9] = [
+    pub const ALL: [Topic; 11] = [
         Topic::Time,
         Topic::Displays,
         Topic::Appearance,
@@ -148,5 +167,7 @@ impl Topic {
         Topic::Windows,
         Topic::Keyboard,
         Topic::Mouse,
+        Topic::Resources,
+        Topic::Network,
     ];
 }
