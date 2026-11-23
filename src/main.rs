@@ -9,6 +9,7 @@ mod sources;
 
 use app::App;
 use components::clock::Clock;
+use components::notifications::Notifications;
 use config::Config;
 use model::{Event, Topic};
 use platform::{display, message_loop};
@@ -45,6 +46,10 @@ fn main() -> anyhow::Result<()> {
     if let Some(clock) = config.clock {
         let clock = Clock::component(clock, app.backend())?;
         app.mount(clock, screen)?;
+    }
+    if let Some(notifications) = config.notifications {
+        let notifications = Notifications::component(notifications, app.backend())?;
+        app.mount(notifications, screen)?;
     }
 
     let mut topics = app.topics();

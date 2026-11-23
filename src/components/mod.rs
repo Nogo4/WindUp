@@ -2,6 +2,7 @@
 //! no graphics library, so they are unit-tested.
 
 pub mod clock;
+pub mod notifications;
 
 use std::time::Duration;
 

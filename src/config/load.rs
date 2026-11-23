@@ -37,6 +37,9 @@ pub fn parse(text: &str) -> Loaded {
             clock: table
                 .get("clock")
                 .map(|v| v.clone().try_into().unwrap_or_default()),
+            notifications: table
+                .get("notifications")
+                .map(|v| v.clone().try_into().unwrap_or_default()),
         },
         // Not even valid TOML: nothing can be trusted.
         Err(_) => Config::default(),

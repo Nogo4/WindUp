@@ -3,6 +3,7 @@
 mod clock;
 mod layout;
 mod load;
+mod notifications;
 mod paths;
 mod time_format;
 mod validate;
@@ -12,6 +13,7 @@ use serde::Deserialize;
 pub use clock::ClockConfig;
 pub use layout::{Length, Position};
 pub use load::load;
+pub use notifications::NotificationsConfig;
 pub use paths::default_path;
 pub use time_format::TimeFormat;
 
@@ -20,4 +22,5 @@ pub use time_format::TimeFormat;
 #[serde(deny_unknown_fields)]
 pub struct Config {
     pub clock: Option<ClockConfig>,
+    pub notifications: Option<NotificationsConfig>,
 }

@@ -20,6 +20,16 @@ pub fn format(dwrite: &IDWriteFactory, style: &TextStyle) -> anyhow::Result<IDWr
             TextAlign::Trailing => DWRITE_TEXT_ALIGNMENT_TRAILING,
         })?;
         format.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER)?;
+        // Every text sits on one line laid out for it: a text too long for its box is cut
+        // with an ellipsis rather than wrapped onto lines drawn outside the box.
+        format.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP)?;
+        let ellipsis = dwrite.CreateEllipsisTrimmingSign(&format)?;
+        let trimming = DWRITE_TRIMMING {
+            granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER,
+            delimiter: 0,
+            delimiterCount: 0,
+        };
+        format.SetTrimming(&trimming, &ellipsis)?;
         Ok(format)
     }
 }

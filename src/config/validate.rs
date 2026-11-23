@@ -64,6 +64,15 @@ pub fn non_negative<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
     }
 }
 
+pub fn positive_count<'de, D: Deserializer<'de>>(d: D) -> Result<usize, D::Error> {
+    let value = usize::deserialize(d)?;
+    if value > 0 {
+        Ok(value)
+    } else {
+        Err(de::Error::custom("must be at least 1"))
+    }
+}
+
 pub fn font_weight<'de, D: Deserializer<'de>>(d: D) -> Result<u16, D::Error> {
     let value = u16::deserialize(d)?;
     // The range DirectWrite accepts, and the one CSS uses.
