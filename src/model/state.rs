@@ -1,16 +1,30 @@
-use super::{Event, LocalTime};
+use super::{Event, LocalTime, Notification};
 
 /// Everything known about the system, built from events. Components render from it, so a
 /// component created later (e.g. after a config reload) sees the current values right away.
 #[derive(Debug, Default)]
 pub struct State {
     pub time: Option<LocalTime>,
+    /// The notification center, newest first. `None` until the source has read it, so the
+    /// notifications found at startup can be told apart from the ones arriving afterwards.
+    pub notifications: Option<Vec<Notification>>,
 }
 
 impl State {
     pub fn apply(&mut self, event: &Event) {
         match event {
             Event::Tick(time) => self.time = Some(*time),
+            Event::Notifications(all) => self.notifications = Some(all.clone()),
+            Event::Notification(notification) => {
+                let all = self.notifications.get_or_insert_default();
+                all.retain(|n| n.id != notification.id);
+                all.insert(0, notification.clone());
+            }
+            Event::NotificationRemoved(id) => {
+                if let Some(all) = &mut self.notifications {
+                    all.retain(|n| n.id != *id);
+                }
+            }
             // Not kept yet: no component reads them. Each gets a field when one does.
             Event::TimeChanged
             | Event::Displays(_)
@@ -77,6 +91,7 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::NotificationId;
 
     #[test]
     fn tick_updates_time() {
@@ -88,5 +103,46 @@ mod tests {
         };
         state.apply(&Event::Tick(time));
         assert_eq!(state.time, Some(time));
+    }
+
+    fn notification(id: u32) -> Notification {
+        Notification {
+            id: NotificationId(id),
+            app: "Mail".into(),
+            title: format!("#{id}"),
+            body: String::new(),
+        }
+    }
+
+    fn ids(state: &State) -> Option<Vec<u32>> {
+        state
+            .notifications
+            .as_ref()
+            .map(|all| all.iter().map(|n| n.id.0).collect())
+    }
+
+    #[test]
+    fn notifications_are_kept_newest_first() {
+        let mut state = State::default();
+        assert_eq!(ids(&state), None);
+        state.apply(&Event::Notifications(vec![
+            notification(2),
+            notification(1),
+        ]));
+        state.apply(&Event::Notification(notification(3)));
+        assert_eq!(ids(&state), Some(vec![3, 2, 1]));
+        state.apply(&Event::NotificationRemoved(NotificationId(2)));
+        assert_eq!(ids(&state), Some(vec![3, 1]));
+    }
+
+    #[test]
+    fn a_notification_shown_again_moves_to_the_top() {
+        let mut state = State::default();
+        state.apply(&Event::Notifications(vec![
+            notification(2),
+            notification(1),
+        ]));
+        state.apply(&Event::Notification(notification(1)));
+        assert_eq!(ids(&state), Some(vec![1, 2]));
     }
 }

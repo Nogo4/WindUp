@@ -3,8 +3,8 @@ use std::path::PathBuf;
 use super::{
     App, AudioDevice, AudioSession, BluetoothDevice, BluetoothDeviceId, Connection, Disk, Key,
     KeyboardLayout, LocalTime, LockKeys, MediaSession, MediaSessionId, Memory, Modifiers, Monitor,
-    MouseButton, PixelRect, Point, PowerSource, RadioState, Rgb, Theme, Throughput, Volume,
-    WifiConnection, WifiNetwork, WindowId, WindowInfo,
+    MouseButton, Notification, NotificationId, PixelRect, Point, PowerSource, RadioState, Rgb,
+    Theme, Throughput, Volume, WifiConnection, WifiNetwork, WindowId, WindowInfo,
 };
 
 /// Everything WindUp reacts to, whatever its source.
@@ -128,6 +128,13 @@ pub enum Event {
     /// The applications of the Start menu, sorted by name. Always the full list: sent at
     /// startup and after an application is installed, updated or removed.
     Apps(Vec<App>),
+
+    /// The notifications in the notification center when WindUp starts, newest first.
+    Notifications(Vec<Notification>),
+    /// An application just showed a notification.
+    Notification(Notification),
+    /// The notification was dismissed, or removed by its application.
+    NotificationRemoved(NotificationId),
 }
 
 impl Event {
@@ -162,6 +169,9 @@ impl Event {
             | Event::BluetoothDevice(_)
             | Event::BluetoothDeviceRemoved(_) => Topic::Bluetooth,
             Event::Apps(_) => Topic::Apps,
+            Event::Notifications(_) | Event::Notification(_) | Event::NotificationRemoved(_) => {
+                Topic::Notifications
+            }
             Event::Windows(_)
             | Event::WindowCreated(_)
             | Event::WindowDestroyed(_)
@@ -208,10 +218,11 @@ pub enum Topic {
     Media,
     Bluetooth,
     Apps,
+    Notifications,
 }
 
 impl Topic {
-    pub const ALL: [Topic; 15] = [
+    pub const ALL: [Topic; 16] = [
         Topic::Time,
         Topic::Displays,
         Topic::Appearance,
@@ -227,5 +238,6 @@ impl Topic {
         Topic::Media,
         Topic::Bluetooth,
         Topic::Apps,
+        Topic::Notifications,
     ];
 }

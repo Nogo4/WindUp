@@ -7,6 +7,7 @@ mod images;
 mod input;
 mod media;
 mod network;
+mod notifications;
 mod notify;
 mod poll;
 mod queue;
@@ -36,6 +37,7 @@ pub struct Sources {
     _wifi: Option<wifi::Wifi>,
     _bluetooth: Option<bluetooth::Bluetooth>,
     _apps: Option<apps::Apps>,
+    _notifications: Option<notifications::Notifications>,
     images: ImageStore,
 }
 
@@ -102,6 +104,11 @@ impl Sources {
         } else {
             None
         };
+        let notifications = if topics.contains(&Topic::Notifications) {
+            Some(notifications::Notifications::start()?)
+        } else {
+            None
+        };
         Ok(Self {
             topics: topics.clone(),
             timer,
@@ -115,6 +122,7 @@ impl Sources {
             _wifi: wifi,
             _bluetooth: bluetooth,
             _apps: apps,
+            _notifications: notifications,
             images,
         })
     }

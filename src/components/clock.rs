@@ -120,6 +120,7 @@ mod tests {
                 minute,
                 second,
             }),
+            ..Default::default()
         }
     }
 
