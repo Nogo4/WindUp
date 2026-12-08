@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use crate::model::{Event, Key, LockKeys, Modifiers};
+use crate::model::{Event, Key, LockKeys, Modifiers, Shortcut};
 
 /// What the hook does with a key, once `Keyboard::key` has taken it in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -11,9 +11,10 @@ pub enum Verdict {
     Pass,
     /// Never reaches Windows or any application.
     Swallow {
-        /// Windows opens the Start menu when Win is released with no other key pressed in between,
-        /// and the swallowed key does not count: the hook has to inject one that does.
-        cancel_start: bool,
+        /// Windows opens the Start menu when Win is released with no other key pressed in
+        /// between (and focuses the menu bar for Alt), and the swallowed key does not count: the
+        /// hook has to inject one that does.
+        cancel_tap: bool,
     },
 }
 
@@ -21,51 +22,59 @@ pub struct Keyboard {
     held: HashSet<Key>,
     modifiers: Modifiers,
     locks: LockKeys,
-    /// Win+Tab opens the Task View: swallowed when set.
-    block_task_view: bool,
-    /// The Tab presses swallowed and not yet released: their release is swallowed too, and so is
-    /// their auto-repeat.
-    swallowed: bool,
-    start_cancelled: bool,
+    /// The Windows shortcuts the user turned off: swallowed, so that WindUp can use them.
+    disabled: Vec<Shortcut>,
+    /// The keys swallowed and not yet released: their release is swallowed too, and so is their
+    /// auto-repeat.
+    swallowed: HashSet<Key>,
+    /// Whether a key was already injected for the Win or Alt being held.
+    tap_cancelled: bool,
 }
 
 impl Keyboard {
     /// `locks` is the state when the hook starts: afterwards, each press of a lock key toggles
     /// it. Asking Windows on each press does not work from a low-level hook, which runs before
     /// the toggle is applied.
-    pub fn new(locks: LockKeys, block_task_view: bool) -> Self {
+    pub fn new(locks: LockKeys, disabled: Vec<Shortcut>) -> Self {
         Self {
             held: HashSet::new(),
             modifiers: Modifiers::default(),
             locks,
-            block_task_view,
-            swallowed: false,
-            start_cancelled: false,
+            disabled,
+            swallowed: HashSet::new(),
+            tap_cancelled: false,
         }
     }
 
     /// To call after `key`, which updates the modifiers.
     pub fn verdict(&mut self, key: Key, down: bool) -> Verdict {
-        if !self.block_task_view || key != Key::TAB {
+        const SWALLOW: Verdict = Verdict::Swallow { cancel_tap: false };
+        if self.disabled.is_empty() {
             return Verdict::Pass;
         }
         if !down {
-            // A Tab pressed before Win, or with Win already released, was not swallowed.
-            return if std::mem::take(&mut self.swallowed) {
-                Verdict::Swallow {
-                    cancel_start: false,
-                }
+            // A key pressed before its modifiers, or released after them, was not swallowed.
+            return if self.swallowed.remove(&key) {
+                SWALLOW
             } else {
                 Verdict::Pass
             };
         }
-        if !self.swallowed && !self.modifiers.win {
+        if self.swallowed.contains(&key) {
+            return SWALLOW;
+        }
+        // Exactly these modifiers: turning off Win+Tab leaves Win+Shift+Tab alone.
+        let pressed = Shortcut {
+            modifiers: self.modifiers,
+            key,
+        };
+        if !self.disabled.contains(&pressed) {
             return Verdict::Pass;
         }
-        self.swallowed = true;
-        let cancel_start = !self.start_cancelled;
-        self.start_cancelled = true;
-        Verdict::Swallow { cancel_start }
+        self.swallowed.insert(key);
+        let tap = (pressed.modifiers.win || pressed.modifiers.alt) && !self.tap_cancelled;
+        self.tap_cancelled |= tap;
+        Verdict::Swallow { cancel_tap: tap }
     }
 
     pub fn initial(&self) -> [Event; 2] {
@@ -92,8 +101,8 @@ impl Keyboard {
             events.push(Event::KeyUp(key));
         }
         let modifiers = self.compute_modifiers();
-        if !modifiers.win {
-            self.start_cancelled = false;
+        if !modifiers.win && !modifiers.alt {
+            self.tap_cancelled = false;
         }
         if modifiers != self.modifiers {
             self.modifiers = modifiers;
@@ -130,9 +139,13 @@ mod tests {
 
     const A: Key = Key(0x41);
 
+    fn shortcut(text: &str) -> Shortcut {
+        text.parse().unwrap()
+    }
+
     #[test]
     fn reports_a_press_once_while_held() {
-        let mut keyboard = Keyboard::new(LockKeys::default(), false);
+        let mut keyboard = Keyboard::new(LockKeys::default(), Vec::new());
         assert_eq!(keyboard.key(A, true), [Event::KeyDown(A)]);
         assert_eq!(keyboard.key(A, true), []);
         assert_eq!(keyboard.key(A, false), [Event::KeyUp(A)]);
@@ -140,7 +153,7 @@ mod tests {
 
     #[test]
     fn tracks_modifiers_from_either_side() {
-        let mut keyboard = Keyboard::new(LockKeys::default(), false);
+        let mut keyboard = Keyboard::new(LockKeys::default(), Vec::new());
         let ctrl = Modifiers {
             ctrl: true,
             ..Modifiers::default()
@@ -174,7 +187,7 @@ mod tests {
                 num: true,
                 ..LockKeys::default()
             },
-            false,
+            Vec::new(),
         );
         let events = keyboard.key(Key::NUM_LOCK, true);
         assert_eq!(events[1], Event::LockKeys(LockKeys::default()));
@@ -194,14 +207,12 @@ mod tests {
             .collect()
     }
 
-    const SWALLOW: Verdict = Verdict::Swallow {
-        cancel_start: false,
-    };
-    const SWALLOW_AND_CANCEL: Verdict = Verdict::Swallow { cancel_start: true };
+    const SWALLOW: Verdict = Verdict::Swallow { cancel_tap: false };
+    const SWALLOW_AND_CANCEL: Verdict = Verdict::Swallow { cancel_tap: true };
 
     #[test]
     fn swallows_win_tab_and_cancels_the_start_menu_once() {
-        let mut keyboard = Keyboard::new(LockKeys::default(), true);
+        let mut keyboard = Keyboard::new(LockKeys::default(), vec![shortcut("Win+Tab")]);
         let first = verdicts(
             &mut keyboard,
             &[
@@ -233,7 +244,7 @@ mod tests {
 
     #[test]
     fn tab_without_win_passes() {
-        let mut keyboard = Keyboard::new(LockKeys::default(), true);
+        let mut keyboard = Keyboard::new(LockKeys::default(), vec![shortcut("Win+Tab")]);
         let all = verdicts(
             &mut keyboard,
             &[
@@ -248,7 +259,7 @@ mod tests {
 
     #[test]
     fn a_tab_held_before_win_is_not_swallowed() {
-        let mut keyboard = Keyboard::new(LockKeys::default(), true);
+        let mut keyboard = Keyboard::new(LockKeys::default(), vec![shortcut("Win+Tab")]);
         let all = verdicts(
             &mut keyboard,
             &[(Key::TAB, true), (Key::WIN_LEFT, true), (Key::TAB, false)],
@@ -257,8 +268,49 @@ mod tests {
     }
 
     #[test]
+    fn only_the_exact_modifiers_are_swallowed() {
+        let mut keyboard = Keyboard::new(LockKeys::default(), vec![shortcut("Win+Tab")]);
+        let all = verdicts(
+            &mut keyboard,
+            &[
+                (Key::WIN_LEFT, true),
+                (Key::SHIFT_LEFT, true),
+                (Key::TAB, true),
+                (Key::TAB, false),
+            ],
+        );
+        assert_eq!(all, [Verdict::Pass; 4]);
+    }
+
+    #[test]
+    fn handles_several_shortcuts_and_either_side_of_a_modifier() {
+        let mut keyboard = Keyboard::new(
+            LockKeys::default(),
+            vec![shortcut("Win+Tab"), shortcut("Ctrl+Shift+Esc")],
+        );
+        let all = verdicts(
+            &mut keyboard,
+            &[
+                (Key::CTRL_RIGHT, true),
+                (Key::SHIFT_LEFT, true),
+                (Key(0x1B), true),
+                (Key(0x1B), false),
+            ],
+        );
+        // No Win or Alt held: nothing to cancel.
+        assert_eq!(all, [Verdict::Pass, Verdict::Pass, SWALLOW, SWALLOW]);
+    }
+
+    #[test]
+    fn alt_shortcuts_cancel_the_menu_bar_focus() {
+        let mut keyboard = Keyboard::new(LockKeys::default(), vec![shortcut("Alt+F4")]);
+        let all = verdicts(&mut keyboard, &[(Key::ALT_LEFT, true), (Key(0x73), true)]);
+        assert_eq!(all[1], SWALLOW_AND_CANCEL);
+    }
+
+    #[test]
     fn nothing_is_swallowed_unless_asked() {
-        let mut keyboard = Keyboard::new(LockKeys::default(), false);
+        let mut keyboard = Keyboard::new(LockKeys::default(), Vec::new());
         let all = verdicts(&mut keyboard, &[(Key::WIN_LEFT, true), (Key::TAB, true)]);
         assert_eq!(all, [Verdict::Pass; 2]);
     }

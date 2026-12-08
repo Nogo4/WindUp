@@ -15,10 +15,33 @@ impl Key {
     pub const ALT_RIGHT: Key = Key(0xA5);
     pub const WIN_LEFT: Key = Key(0x5B);
     pub const WIN_RIGHT: Key = Key(0x5C);
+    /// Only the tests need it for now.
+    #[cfg(test)]
     pub const TAB: Key = Key(0x09);
     pub const CAPS_LOCK: Key = Key(0x14);
     pub const NUM_LOCK: Key = Key(0x90);
     pub const SCROLL_LOCK: Key = Key(0x91);
+
+    /// The key a name designates, in any case: the reverse of `name`, plus a few short forms.
+    pub fn from_name(name: &str) -> Option<Key> {
+        let alias = match name.to_ascii_lowercase().as_str() {
+            "esc" => "Escape",
+            "return" => "Enter",
+            "pgup" => "PageUp",
+            "pgdn" => "PageDown",
+            "ins" => "Insert",
+            "del" => "Delete",
+            _ => name,
+        };
+        (0..=0xFF)
+            .map(Key)
+            .find(|key| key.name().is_some_and(|n| n.eq_ignore_ascii_case(alias)))
+    }
+
+    /// Ctrl, Alt, Shift or Win, either side.
+    pub fn is_modifier(self) -> bool {
+        matches!(self.0, 0x10..=0x12 | 0x5B | 0x5C | 0xA0..=0xA5)
+    }
 
     /// A readable name for the keys that have one, for logs and later for the config.
     pub fn name(self) -> Option<String> {
@@ -121,5 +144,20 @@ mod tests {
         assert_eq!(Key(0x7B).name().as_deref(), Some("F12"));
         assert_eq!(Key::WIN_LEFT.name().as_deref(), Some("LeftWin"));
         assert_eq!(Key(0xFF).name(), None);
+    }
+
+    #[test]
+    fn finds_keys_by_name() {
+        assert_eq!(Key::from_name("tab"), Some(Key::TAB));
+        assert_eq!(Key::from_name("f12"), Some(Key(0x7B)));
+        assert_eq!(Key::from_name("q"), Some(Key(0x51)));
+        assert_eq!(Key::from_name("Esc"), Some(Key(0x1B)));
+        assert_eq!(Key::from_name("nope"), None);
+        // Every named key is found again by its name.
+        for code in 0..=0xFFu16 {
+            if let Some(name) = Key(code).name() {
+                assert_eq!(Key::from_name(&name), Some(Key(code)), "{name}");
+            }
+        }
     }
 }

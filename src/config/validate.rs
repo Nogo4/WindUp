@@ -5,12 +5,20 @@ use serde::Deserialize;
 use serde::de::{self, Deserializer};
 
 use super::Length;
+use crate::model::Shortcut;
 use crate::render::{Color, Easing};
 
 pub fn from_str<'de, D: Deserializer<'de>, T: std::str::FromStr<Err = String>>(
     d: D,
 ) -> Result<T, D::Error> {
     String::deserialize(d)?.parse().map_err(de::Error::custom)
+}
+
+pub fn shortcuts<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<Shortcut>, D::Error> {
+    Vec::<String>::deserialize(d)?
+        .iter()
+        .map(|text| text.parse().map_err(de::Error::custom))
+        .collect()
 }
 
 pub fn hex_color<'de, D: Deserializer<'de>>(d: D) -> Result<Color, D::Error> {

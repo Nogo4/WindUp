@@ -43,6 +43,9 @@ pub fn parse(text: &str) -> Loaded {
             hide: table
                 .get("hide")
                 .map(|v| v.clone().try_into().unwrap_or_default()),
+            shortcuts: table
+                .get("shortcuts")
+                .map(|v| v.clone().try_into().unwrap_or_default()),
         },
         // Not even valid TOML: nothing can be trusted.
         Err(_) => Config::default(),

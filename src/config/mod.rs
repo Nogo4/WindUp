@@ -6,6 +6,7 @@ mod layout;
 mod load;
 mod notifications;
 mod paths;
+mod shortcuts;
 mod time_format;
 mod validate;
 
@@ -17,6 +18,7 @@ pub use layout::{Length, Position};
 pub use load::load;
 pub use notifications::NotificationsConfig;
 pub use paths::default_path;
+pub use shortcuts::ShortcutsConfig;
 pub use time_format::TimeFormat;
 
 /// One field per component: a component exists only if its section is in the file.
@@ -26,4 +28,5 @@ pub struct Config {
     pub clock: Option<ClockConfig>,
     pub notifications: Option<NotificationsConfig>,
     pub hide: Option<HideConfig>,
+    pub shortcuts: Option<ShortcutsConfig>,
 }

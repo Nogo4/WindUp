@@ -20,7 +20,7 @@ use std::collections::HashSet;
 
 use windows::Win32::UI::WindowsAndMessaging::MSG;
 
-use crate::model::{Event, Topic};
+use crate::model::{Event, Shortcut, Topic};
 pub use images::ImageStore;
 
 /// The sources running for the current set of subscribed topics.
@@ -42,8 +42,11 @@ pub struct Sources {
 }
 
 impl Sources {
-    /// `block_task_view` swallows Win+Tab: unlike the topics, it changes what the user can do.
-    pub fn start(topics: &HashSet<Topic>, block_task_view: bool) -> anyhow::Result<Self> {
+    /// `disabled_shortcuts` are swallowed: unlike the topics, they change what the user can do.
+    pub fn start(
+        topics: &HashSet<Topic>,
+        disabled_shortcuts: Vec<Shortcut>,
+    ) -> anyhow::Result<Self> {
         queue::init();
         let timer = if topics.contains(&Topic::Time) {
             Some(timer::ClockTimer::start()?)
@@ -64,8 +67,12 @@ impl Sources {
             topics.contains(&Topic::Keyboard),
             topics.contains(&Topic::Mouse),
         );
-        let input = if keyboard || mouse || block_task_view {
-            Some(input::InputHooks::start(keyboard, mouse, block_task_view)?)
+        let input = if keyboard || mouse || !disabled_shortcuts.is_empty() {
+            Some(input::InputHooks::start(
+                keyboard,
+                mouse,
+                disabled_shortcuts,
+            )?)
         } else {
             None
         };
