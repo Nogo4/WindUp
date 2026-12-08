@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use crate::components::Component;
+use crate::components::{Action, Component};
 use crate::model::{Event, State, Topic};
 use crate::render::{Backend, LayerId, Rect};
 
@@ -32,7 +32,9 @@ impl App {
     pub fn mount(&mut self, mut component: Component, screen: Rect) -> anyhow::Result<()> {
         // A component created after the first events shows the current values right away.
         component.update(&self.state);
-        let layer = self.backend.create_layer(component.bounds(screen))?;
+        let layer = self
+            .backend
+            .create_layer(component.bounds(screen), component.interactive())?;
         self.backend.draw(layer, &component.render())?;
         if let Some(animation) = component.entrance() {
             self.backend.animate(layer, &animation)?;
@@ -49,6 +51,32 @@ impl App {
             .flat_map(|m| m.component.subscriptions())
             .copied()
             .collect()
+    }
+
+    /// Hands the pointer input recorded since the last call to the components it happened
+    /// over. Returns what they asked the system to do.
+    pub fn pointer_input(&mut self) -> Vec<Action> {
+        let mut actions = Vec::new();
+        let mut changed = false;
+        for (layer, input) in self.backend.take_input() {
+            let Some(mounted) = self.mounted.iter_mut().find(|m| m.layer == layer) else {
+                continue;
+            };
+            let response = mounted.component.pointer(input);
+            actions.extend(response.action);
+            if !response.redraw {
+                continue;
+            }
+            let component = &mounted.component;
+            match self.backend.draw(mounted.layer, &component.render()) {
+                Ok(()) => changed = true,
+                Err(e) => log::error!("drawing {}: {e:#}", component.name),
+            }
+        }
+        if changed && let Err(e) = self.backend.commit() {
+            log::error!("commit: {e:#}");
+        }
+        actions
     }
 
     pub fn handle(&mut self, event: Event) {
@@ -97,7 +125,7 @@ mod tests {
     }
 
     impl Backend for FakeBackend {
-        fn create_layer(&mut self, _: Rect) -> anyhow::Result<LayerId> {
+        fn create_layer(&mut self, _: Rect, _: bool) -> anyhow::Result<LayerId> {
             self.layers += 1;
             Ok(LayerId(self.layers - 1))
         }
@@ -110,6 +138,9 @@ mod tests {
         }
         fn commit(&mut self) -> anyhow::Result<()> {
             Ok(())
+        }
+        fn take_input(&mut self) -> Vec<(LayerId, crate::render::PointerInput)> {
+            Vec::new()
         }
     }
 

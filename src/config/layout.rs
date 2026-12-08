@@ -20,3 +20,11 @@ pub enum Length {
     Auto,
     Fixed(f32),
 }
+
+/// The screen edge a full-width element sits against.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Edge {
+    Top,
+    Bottom,
+}

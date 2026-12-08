@@ -282,6 +282,7 @@ mod tests {
                 second,
             }),
             notifications: Some(ids.iter().copied().map(notification).collect()),
+            ..State::default()
         }
     }
 

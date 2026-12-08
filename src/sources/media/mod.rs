@@ -14,7 +14,7 @@ use std::time::{Duration, SystemTime};
 
 use windows::Win32::System::WinRT::{RO_INIT_MULTITHREADED, RoInitialize, RoUninitialize};
 
-use super::images::ImageStore;
+use crate::model::ImageStore;
 use crate::model::MediaSessionId;
 use players::Players;
 

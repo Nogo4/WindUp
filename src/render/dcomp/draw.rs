@@ -1,13 +1,14 @@
 use windows::Win32::Foundation::POINT;
 use windows::Win32::Graphics::Direct2D::Common::{D2D_RECT_F, D2D1_COLOR_F};
 use windows::Win32::Graphics::Direct2D::{
-    D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT, D2D1_ROUNDED_RECT,
-    D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE, ID2D1DeviceContext,
+    D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC,
+    D2D1_ROUNDED_RECT, D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE, ID2D1DeviceContext,
 };
 use windows::Win32::Graphics::DirectComposition::IDCompositionSurface;
 use windows::Win32::Graphics::DirectWrite::{DWRITE_MEASURING_MODE_NATURAL, IDWriteFactory};
 use windows_numerics::Matrix3x2;
 
+use super::image::Images;
 use super::text;
 use crate::render::{Color, DrawCommand, Rect, Scene};
 
@@ -15,6 +16,7 @@ use crate::render::{Color, DrawCommand, Rect, Scene};
 pub fn scene(
     surface: &IDCompositionSurface,
     dwrite: &IDWriteFactory,
+    images: &Images,
     scale: f32,
     scene: &Scene,
 ) -> anyhow::Result<()> {
@@ -35,7 +37,7 @@ pub fn scene(
         let drawn = scene
             .commands()
             .iter()
-            .try_for_each(|c| command(&dc, dwrite, c));
+            .try_for_each(|c| command(&dc, dwrite, images, c));
         // EndDraw must run even if a command failed, or the surface stays locked.
         let ended = surface.EndDraw();
         drawn?;
@@ -47,6 +49,7 @@ pub fn scene(
 fn command(
     dc: &ID2D1DeviceContext,
     dwrite: &IDWriteFactory,
+    images: &Images,
     command: &DrawCommand,
 ) -> anyhow::Result<()> {
     unsafe {
@@ -63,6 +66,19 @@ fn command(
                     radiusY: *radius,
                 };
                 dc.FillRoundedRectangle(&rounded, &brush);
+            }
+            DrawCommand::Image { id, rect } => {
+                // Missing or unreadable: draw nothing rather than fail the whole scene.
+                if let Some(bitmap) = images.bitmap(dc, *id) {
+                    dc.DrawBitmap(
+                        &bitmap,
+                        Some(&d2d_rect(*rect)),
+                        1.0,
+                        D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC,
+                        None,
+                        None,
+                    );
+                }
             }
             DrawCommand::Text {
                 text,

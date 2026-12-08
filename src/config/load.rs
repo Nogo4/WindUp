@@ -34,6 +34,9 @@ pub fn parse(text: &str) -> Loaded {
     };
     let config = match toml::from_str::<toml::Table>(text) {
         Ok(table) => Config {
+            bar: table
+                .get("bar")
+                .map(|v| v.clone().try_into().unwrap_or_default()),
             clock: table
                 .get("clock")
                 .map(|v| v.clone().try_into().unwrap_or_default()),

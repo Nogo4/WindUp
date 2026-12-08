@@ -1,13 +1,17 @@
-//! Reading other applications' windows. Nothing here changes them.
+//! Reading other applications' windows. Only `focus` and `minimize` change them, on request.
 
 use std::ffi::c_void;
 
 use windows::Win32::Foundation::{HWND, LPARAM, RECT};
-use windows::Win32::Graphics::Dwm::{DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
+use windows::Win32::Graphics::Dwm::{
+    DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute,
+};
 use windows::Win32::System::Threading::GetCurrentProcessId;
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GA_ROOT, GetAncestor, GetClassNameW, GetForegroundWindow, GetWindowRect,
-    GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible,
+    EnumWindows, GA_ROOT, GW_OWNER, GWL_EXSTYLE, GetAncestor, GetClassNameW, GetForegroundWindow,
+    GetWindow, GetWindowLongPtrW, GetWindowRect, GetWindowTextLengthW, GetWindowTextW,
+    GetWindowThreadProcessId, IsIconic, IsWindowVisible, SW_MINIMIZE, SW_RESTORE,
+    SetForegroundWindow, ShowWindow, ShowWindowAsync, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
 };
 use windows::core::BOOL;
 
@@ -35,7 +39,7 @@ unsafe extern "system" fn collect_window(hwnd: HWND, data: LPARAM) -> BOOL {
     true.into()
 }
 
-fn process_id(hwnd: HWND) -> u32 {
+pub fn process_id(hwnd: HWND) -> u32 {
     let mut pid = 0;
     unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
     pid
@@ -103,4 +107,59 @@ pub fn bounds(hwnd: HWND) -> Option<PixelRect> {
         right: rect.right,
         bottom: rect.bottom,
     })
+}
+
+/// Whether the window is one a taskbar lists: the Alt+Tab rule. Visible, titled, not a tool
+/// window, and either without an owner or explicitly an application window.
+pub fn is_task_window(hwnd: HWND) -> bool {
+    if !is_visible(hwnd) || !is_top_level(hwnd) || title(hwnd).is_empty() || is_cloaked(hwnd) {
+        return false;
+    }
+    let style = unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) } as u32;
+    if style & WS_EX_TOOLWINDOW.0 != 0 {
+        return false;
+    }
+    let owned = unsafe { GetWindow(hwnd, GW_OWNER) }.is_ok_and(|owner| !owner.is_invalid());
+    !owned || style & WS_EX_APPWINDOW.0 != 0
+}
+
+/// Windows 10+ keeps the windows of other virtual desktops and suspended Store apps "visible"
+/// but cloaked.
+fn is_cloaked(hwnd: HWND) -> bool {
+    let mut cloaked = 0u32;
+    let read = unsafe {
+        DwmGetWindowAttribute(
+            hwnd,
+            DWMWA_CLOAKED,
+            &mut cloaked as *mut u32 as *mut c_void,
+            size_of::<u32>() as u32,
+        )
+    };
+    read.is_ok() && cloaked != 0
+}
+
+fn hwnd(id: WindowId) -> HWND {
+    HWND(id.0 as *mut c_void)
+}
+
+/// Brings the window to the front, restoring it first if it is minimized. Windows only lets a
+/// process take the foreground right after the user gave it input, which a click on one of our
+/// layers is.
+pub fn focus(id: WindowId) {
+    let hwnd = hwnd(id);
+    unsafe {
+        if IsIconic(hwnd).as_bool() {
+            let _ = ShowWindow(hwnd, SW_RESTORE);
+        }
+        if !SetForegroundWindow(hwnd).as_bool() {
+            log::warn!("SetForegroundWindow({id:?}) refused");
+        }
+    }
+}
+
+pub fn minimize(id: WindowId) {
+    // Asynchronous: a frozen application cannot block the loop.
+    if !unsafe { ShowWindowAsync(hwnd(id), SW_MINIMIZE) }.as_bool() {
+        log::warn!("ShowWindowAsync({id:?}) failed");
+    }
 }

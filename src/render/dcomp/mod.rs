@@ -2,6 +2,7 @@
 
 mod device;
 mod draw;
+mod image;
 mod layer;
 mod text;
 mod window;
@@ -11,8 +12,10 @@ use windows::Win32::Graphics::DirectComposition::IDCompositionDesktopDevice;
 use windows::Win32::Graphics::DirectWrite::IDWriteFactory;
 
 use super::{
-    AnimatedProperty, Animation, Backend, LayerId, Rect, Scene, Size, TextMeasurer, TextStyle,
+    AnimatedProperty, Animation, Backend, LayerId, PointerInput, Rect, Scene, Size, TextMeasurer,
+    TextStyle,
 };
+use crate::model::ImageStore;
 use layer::Layer;
 
 pub struct DCompBackend {
@@ -20,16 +23,19 @@ pub struct DCompBackend {
     scale: f32,
     composition: IDCompositionDesktopDevice,
     dwrite: IDWriteFactory,
+    images: image::Images,
     layers: Vec<Layer>,
 }
 
 impl DCompBackend {
-    pub fn new(scale: f32) -> anyhow::Result<Self> {
+    pub fn new(scale: f32, images: ImageStore) -> anyhow::Result<Self> {
         let devices = device::create()?;
+        let images = image::Images::new(images)?;
         Ok(Self {
             scale,
             composition: devices.composition,
             dwrite: devices.dwrite,
+            images,
             layers: Vec::new(),
         })
     }
@@ -46,19 +52,26 @@ impl DCompBackend {
 }
 
 impl Backend for DCompBackend {
-    fn create_layer(&mut self, bounds: Rect) -> anyhow::Result<LayerId> {
+    fn create_layer(&mut self, bounds: Rect, interactive: bool) -> anyhow::Result<LayerId> {
         let pixels = (
             self.px(bounds.x),
             self.px(bounds.y),
             self.px(bounds.width),
             self.px(bounds.height),
         );
-        self.layers.push(Layer::create(&self.composition, pixels)?);
+        self.layers
+            .push(Layer::create(&self.composition, pixels, interactive)?);
         Ok(LayerId(self.layers.len() - 1))
     }
 
     fn draw(&mut self, id: LayerId, scene: &Scene) -> anyhow::Result<()> {
-        draw::scene(&self.layer(id)?.surface, &self.dwrite, self.scale, scene)
+        draw::scene(
+            &self.layer(id)?.surface,
+            &self.dwrite,
+            &self.images,
+            self.scale,
+            scene,
+        )
     }
 
     fn animate(&mut self, id: LayerId, animation: &Animation) -> anyhow::Result<()> {
@@ -90,6 +103,24 @@ impl Backend for DCompBackend {
     fn commit(&mut self) -> anyhow::Result<()> {
         unsafe { self.composition.Commit()? };
         Ok(())
+    }
+
+    fn take_input(&mut self) -> Vec<(LayerId, PointerInput)> {
+        window::take_input()
+            .into_iter()
+            .filter_map(|raw| {
+                let index = self
+                    .layers
+                    .iter()
+                    .position(|layer| layer.hwnd == raw.hwnd)?;
+                let input = PointerInput {
+                    kind: raw.kind,
+                    x: raw.x as f32 / self.scale,
+                    y: raw.y as f32 / self.scale,
+                };
+                Some((LayerId(index), input))
+            })
+            .collect()
     }
 }
 

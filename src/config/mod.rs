@@ -1,5 +1,6 @@
 //! The TOML config. Pure: reading the file is the only I/O, everything else is unit-tested.
 
+mod bar;
 mod clock;
 mod hide;
 mod layout;
@@ -12,9 +13,10 @@ mod validate;
 
 use serde::Deserialize;
 
+pub use bar::BarConfig;
 pub use clock::ClockConfig;
 pub use hide::HideConfig;
-pub use layout::{Length, Position};
+pub use layout::{Edge, Length, Position};
 pub use load::load;
 pub use notifications::NotificationsConfig;
 pub use paths::default_path;
@@ -25,6 +27,7 @@ pub use time_format::TimeFormat;
 #[derive(Debug, Default, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
+    pub bar: Option<BarConfig>,
     pub clock: Option<ClockConfig>,
     pub notifications: Option<NotificationsConfig>,
     pub hide: Option<HideConfig>,

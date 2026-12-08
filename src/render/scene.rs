@@ -1,4 +1,5 @@
 use super::{Color, Rect, TextStyle};
+use crate::model::ImageId;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum DrawCommand {
@@ -13,6 +14,8 @@ pub enum DrawCommand {
         style: TextStyle,
         color: Color,
     },
+    /// A picture from the image store, stretched to `rect`.
+    Image { id: ImageId, rect: Rect },
 }
 
 /// What a component wants on its layer, in layer-local DIPs. Comparing two scenes tells whether
@@ -49,6 +52,11 @@ impl Scene {
             style,
             color,
         });
+        self
+    }
+
+    pub fn image(mut self, id: ImageId, rect: Rect) -> Self {
+        self.commands.push(DrawCommand::Image { id, rect });
         self
     }
 

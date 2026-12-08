@@ -7,9 +7,9 @@ use windows::Win32::UI::Shell::{
     SHGetKnownFolderItem, SIGDN, SIGDN_NORMALDISPLAY, SIGDN_PARENTRELATIVEPARSING,
 };
 
-use super::icon::Encoder;
 use crate::model::App;
 use crate::sources::ImageStore;
+use crate::sources::icon::Encoder;
 
 /// Every icon is added to `images`: the caller releases them when the list is replaced.
 pub fn read(encoder: &Encoder, images: &ImageStore) -> windows::core::Result<Vec<App>> {

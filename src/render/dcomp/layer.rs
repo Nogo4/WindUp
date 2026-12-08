@@ -10,7 +10,7 @@ use super::window;
 
 /// A window and the visual tree DWM composes into it.
 pub struct Layer {
-    hwnd: HWND,
+    pub hwnd: HWND,
     // Kept alive: dropping the target detaches the visual tree from the window.
     _target: IDCompositionTarget,
     pub visual: IDCompositionVisual2,
@@ -22,8 +22,9 @@ impl Layer {
     pub fn create(
         device: &IDCompositionDesktopDevice,
         (x, y, width, height): (i32, i32, i32, i32),
+        interactive: bool,
     ) -> anyhow::Result<Self> {
-        let hwnd = window::create(x, y, width, height)?;
+        let hwnd = window::create(x, y, width, height, interactive)?;
         let visuals = (|| unsafe {
             let target = device.CreateTargetForHwnd(hwnd, true)?;
             let visual = device.CreateVisual()?;

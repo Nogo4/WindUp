@@ -8,10 +8,12 @@ mod render;
 mod sources;
 
 use app::App;
+use components::Action;
+use components::bar::Bar;
 use components::clock::Clock;
 use components::notifications::Notifications;
 use config::Config;
-use model::{Event, Topic};
+use model::{Event, ImageStore, Topic};
 use platform::taskbar::Taskbar;
 use platform::{display, message_loop};
 use render::dcomp::DCompBackend;
@@ -43,7 +45,11 @@ fn main() -> anyhow::Result<()> {
     let scale = display::system_scale();
     let screen = display::primary_screen(scale);
 
-    let mut app = App::new(Box::new(DCompBackend::new(scale)?));
+    let images = ImageStore::default();
+    let mut app = App::new(Box::new(DCompBackend::new(scale, images.clone())?));
+    if let Some(bar) = config.bar {
+        app.mount(Bar::component(bar, screen), screen)?;
+    }
     if let Some(clock) = config.clock {
         let clock = Clock::component(clock, app.backend())?;
         app.mount(clock, screen)?;
@@ -72,7 +78,7 @@ fn main() -> anyhow::Result<()> {
     for shortcut in &disabled_shortcuts {
         log::info!("shortcut disabled: {shortcut}");
     }
-    let sources = Sources::start(&topics, disabled_shortcuts)?;
+    let sources = Sources::start(&topics, disabled_shortcuts, images)?;
 
     log::info!("WindUp started, Ctrl+C to quit");
     message_loop::run(|msg| {
@@ -100,6 +106,12 @@ fn main() -> anyhow::Result<()> {
             }
             app.handle(event);
         });
+        for action in app.pointer_input() {
+            match action {
+                Action::Focus(window) => platform::window::focus(window),
+                Action::Minimize(window) => platform::window::minimize(window),
+            }
+        }
     })?;
     log::info!("WindUp stopped");
     Ok(())

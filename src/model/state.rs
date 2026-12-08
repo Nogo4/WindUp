@@ -1,4 +1,4 @@
-use super::{Event, LocalTime, Notification};
+use super::{Event, LocalTime, Notification, Task, WindowId};
 
 /// Everything known about the system, built from events. Components render from it, so a
 /// component created later (e.g. after a config reload) sees the current values right away.
@@ -8,12 +8,25 @@ pub struct State {
     /// The notification center, newest first. `None` until the source has read it, so the
     /// notifications found at startup can be told apart from the ones arriving afterwards.
     pub notifications: Option<Vec<Notification>>,
+    /// The windows a task list shows.
+    pub tasks: Vec<Task>,
+    /// The window that has the focus, if any.
+    pub focused: Option<WindowId>,
 }
 
 impl State {
     pub fn apply(&mut self, event: &Event) {
         match event {
             Event::Tick(time) => self.time = Some(*time),
+            Event::Tasks(tasks) => self.tasks = tasks.clone(),
+            Event::WindowFocused(window) => self.focused = Some(window.id),
+            // The focus goes elsewhere, but Windows reports no new focused window when it
+            // is the desktop.
+            Event::WindowMinimized(id) | Event::WindowDestroyed(id) => {
+                if self.focused == Some(*id) {
+                    self.focused = None;
+                }
+            }
             Event::Notifications(all) => self.notifications = Some(all.clone()),
             Event::Notification(notification) => {
                 let all = self.notifications.get_or_insert_default();
@@ -44,11 +57,8 @@ impl State {
             | Event::ShellRestarted
             | Event::Windows(_)
             | Event::WindowCreated(_)
-            | Event::WindowDestroyed(_)
             | Event::WindowShown(_)
             | Event::WindowHidden(_)
-            | Event::WindowFocused(_)
-            | Event::WindowMinimized(_)
             | Event::WindowRestored(_)
             | Event::WindowMoveStarted(_)
             | Event::WindowMoveEnded(_)

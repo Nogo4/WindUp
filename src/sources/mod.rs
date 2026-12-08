@@ -3,7 +3,7 @@
 mod apps;
 mod audio;
 mod bluetooth;
-mod images;
+mod icon;
 mod input;
 mod media;
 mod network;
@@ -11,6 +11,7 @@ mod notifications;
 mod notify;
 mod poll;
 mod queue;
+mod tasks;
 mod timer;
 mod wifi;
 mod winevent;
@@ -20,8 +21,8 @@ use std::collections::HashSet;
 
 use windows::Win32::UI::WindowsAndMessaging::MSG;
 
+pub use crate::model::ImageStore;
 use crate::model::{Event, Shortcut, Topic};
-pub use images::ImageStore;
 
 /// The sources running for the current set of subscribed topics.
 pub struct Sources {
@@ -38,6 +39,7 @@ pub struct Sources {
     _bluetooth: Option<bluetooth::Bluetooth>,
     _apps: Option<apps::Apps>,
     _notifications: Option<notifications::Notifications>,
+    _tasks: Option<tasks::Tasks>,
     images: ImageStore,
 }
 
@@ -46,6 +48,7 @@ impl Sources {
     pub fn start(
         topics: &HashSet<Topic>,
         disabled_shortcuts: Vec<Shortcut>,
+        images: ImageStore,
     ) -> anyhow::Result<Self> {
         queue::init();
         let timer = if topics.contains(&Topic::Time) {
@@ -86,7 +89,7 @@ impl Sources {
         } else {
             None
         };
-        let images = ImageStore::default();
+
         let media = if topics.contains(&Topic::Media) {
             Some(media::Media::start(images.clone())?)
         } else {
@@ -117,6 +120,11 @@ impl Sources {
         } else {
             None
         };
+        let tasks = if topics.contains(&Topic::Tasks) {
+            Some(tasks::Tasks::start(images.clone())?)
+        } else {
+            None
+        };
         Ok(Self {
             topics: topics.clone(),
             timer,
@@ -131,6 +139,7 @@ impl Sources {
             _bluetooth: bluetooth,
             _apps: apps,
             _notifications: notifications,
+            _tasks: tasks,
             images,
         })
     }

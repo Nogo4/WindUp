@@ -4,7 +4,7 @@ use super::{
     App, AudioDevice, AudioSession, BluetoothDevice, BluetoothDeviceId, Connection, Disk, Key,
     KeyboardLayout, LocalTime, LockKeys, MediaSession, MediaSessionId, Memory, Modifiers, Monitor,
     MouseButton, Notification, NotificationId, PixelRect, Point, PowerSource, RadioState, Rgb,
-    Theme, Throughput, Volume, WifiConnection, WifiNetwork, WindowId, WindowInfo,
+    Task, Theme, Throughput, Volume, WifiConnection, WifiNetwork, WindowId, WindowInfo,
 };
 
 /// Everything WindUp reacts to, whatever its source.
@@ -129,6 +129,10 @@ pub enum Event {
     /// startup and after an application is installed, updated or removed.
     Apps(Vec<App>),
 
+    /// The windows a task list shows, in the order they were opened. Always the full list,
+    /// sent when it changes.
+    Tasks(Vec<Task>),
+
     /// The notifications in the notification center when WindUp starts, newest first.
     Notifications(Vec<Notification>),
     /// An application just showed a notification.
@@ -169,6 +173,7 @@ impl Event {
             | Event::BluetoothDevice(_)
             | Event::BluetoothDeviceRemoved(_) => Topic::Bluetooth,
             Event::Apps(_) => Topic::Apps,
+            Event::Tasks(_) => Topic::Tasks,
             Event::Notifications(_) | Event::Notification(_) | Event::NotificationRemoved(_) => {
                 Topic::Notifications
             }
@@ -218,11 +223,12 @@ pub enum Topic {
     Media,
     Bluetooth,
     Apps,
+    Tasks,
     Notifications,
 }
 
 impl Topic {
-    pub const ALL: [Topic; 16] = [
+    pub const ALL: [Topic; 17] = [
         Topic::Time,
         Topic::Displays,
         Topic::Appearance,
@@ -238,6 +244,7 @@ impl Topic {
         Topic::Media,
         Topic::Bluetooth,
         Topic::Apps,
+        Topic::Tasks,
         Topic::Notifications,
     ];
 }

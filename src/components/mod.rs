@@ -1,14 +1,15 @@
 //! Interface elements. They only describe what to show (`Scene`) from the `State`: no Win32,
 //! no graphics library, so they are unit-tested.
 
+pub mod bar;
 pub mod clock;
 pub mod notifications;
 
 use std::time::Duration;
 
 use crate::config::{Length, Position};
-use crate::model::{State, Topic};
-use crate::render::{AnimatedProperty, Animation, Easing, Rect, Scene, Size};
+use crate::model::{State, Topic, WindowId};
+use crate::render::{AnimatedProperty, Animation, Easing, PointerInput, Rect, Scene, Size};
 
 /// What each kind of element (clock, bar, launcher…) does its own way.
 pub trait Widget {
@@ -20,6 +21,34 @@ pub trait Widget {
     fn update(&mut self, state: &State) -> bool;
     /// Draws into `area`, in layer-local DIPs.
     fn render(&self, area: Rect) -> Scene;
+
+    /// Whether the widget reacts to the pointer. Other widgets let clicks through to the
+    /// windows underneath.
+    fn interactive(&self) -> bool {
+        false
+    }
+
+    /// Called for pointer input over the widget's layer, `area` being where it draws.
+    fn pointer(&mut self, _input: PointerInput, _area: Rect) -> Response {
+        Response::default()
+    }
+}
+
+/// What a widget wants done after pointer input.
+#[derive(Debug, Default, PartialEq)]
+pub struct Response {
+    /// What it shows changed (hover, pressed state...).
+    pub redraw: bool,
+    pub action: Option<Action>,
+}
+
+/// Something only the system can do, asked for by a widget. Widgets stay free of Win32: the
+/// app carries it out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Action {
+    /// Bring the window to the front, restoring it if minimized.
+    Focus(WindowId),
+    Minimize(WindowId),
 }
 
 /// A slide in from the edge the component is placed against, played once when it appears.
@@ -54,6 +83,15 @@ impl Component {
 
     pub fn render(&self) -> Scene {
         self.widget.render(self.area())
+    }
+
+    pub fn interactive(&self) -> bool {
+        self.widget.interactive()
+    }
+
+    pub fn pointer(&mut self, input: PointerInput) -> Response {
+        let area = self.area();
+        self.widget.pointer(input, area)
     }
 
     pub fn size(&self) -> Size {

@@ -13,8 +13,8 @@ use windows::Storage::Streams::{DataReader, IRandomAccessStreamReference};
 
 use super::matching::match_sessions;
 use super::{Command, Part, duration, system_time};
+use crate::model::ImageStore;
 use crate::model::{Event, Image, MediaSession, MediaSessionId, PlaybackStatus, Timeline};
-use crate::sources::images::ImageStore;
 use crate::sources::queue;
 use crate::sources::winrt::forward;
 

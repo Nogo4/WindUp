@@ -4,7 +4,6 @@
 //! while. The shell wants a single-threaded apartment, so the thread waits with
 //! `CoWaitForMultipleHandles`, which keeps COM calls to it flowing.
 
-mod icon;
 mod list;
 mod watch;
 
@@ -18,8 +17,8 @@ use windows::Win32::System::Com::{
 use windows::Win32::System::Threading::INFINITE;
 
 use crate::model::{App, Event};
+use crate::sources::icon::Encoder;
 use crate::sources::{ImageStore, queue};
-use icon::Encoder;
 use watch::{Packages, Signal, StartMenu};
 
 /// Installers write their files over a few seconds: the list is read again once that long

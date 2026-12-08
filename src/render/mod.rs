@@ -9,6 +9,7 @@ mod backend;
 mod color;
 pub mod dcomp;
 mod geometry;
+mod input;
 mod scene;
 mod text;
 
@@ -16,5 +17,6 @@ pub use animation::{AnimatedProperty, Animation, Easing};
 pub use backend::{Backend, LayerId, TextMeasurer};
 pub use color::Color;
 pub use geometry::{Rect, Size};
+pub use input::{PointerInput, PointerKind};
 pub use scene::{DrawCommand, Scene};
 pub use text::{TextAlign, TextStyle};

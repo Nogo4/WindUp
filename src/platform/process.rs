@@ -8,9 +8,9 @@ use windows::Win32::System::Threading::{
 };
 use windows::core::PWSTR;
 
-/// The executable name without extension (`spotify`), or `None` if the process is gone or
-/// protected. The limited access right is granted even for most elevated processes.
-pub fn exe_name(pid: u32) -> Option<String> {
+/// The full path of the executable, or `None` if the process is gone or protected. The
+/// limited access right is granted even for most elevated processes.
+pub fn exe_path(pid: u32) -> Option<String> {
     let process = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }.ok()?;
     let mut path = [0u16; 1024];
     let mut len = path.len() as u32;
@@ -24,6 +24,11 @@ pub fn exe_name(pid: u32) -> Option<String> {
     };
     let _ = unsafe { CloseHandle(process) };
     read.ok()?;
-    let path = String::from_utf16_lossy(&path[..len as usize]);
+    Some(String::from_utf16_lossy(&path[..len as usize]))
+}
+
+/// The executable name without extension (`spotify`).
+pub fn exe_name(pid: u32) -> Option<String> {
+    let path = exe_path(pid)?;
     Some(Path::new(&path).file_stem()?.to_string_lossy().into_owned())
 }
