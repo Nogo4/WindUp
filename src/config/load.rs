@@ -40,6 +40,9 @@ pub fn parse(text: &str) -> Loaded {
             notifications: table
                 .get("notifications")
                 .map(|v| v.clone().try_into().unwrap_or_default()),
+            hide: table
+                .get("hide")
+                .map(|v| v.clone().try_into().unwrap_or_default()),
         },
         // Not even valid TOML: nothing can be trusted.
         Err(_) => Config::default(),

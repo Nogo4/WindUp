@@ -12,6 +12,7 @@ use components::clock::Clock;
 use components::notifications::Notifications;
 use config::Config;
 use model::{Event, Topic};
+use platform::taskbar::Taskbar;
 use platform::{display, message_loop};
 use render::dcomp::DCompBackend;
 use sources::Sources;
@@ -53,6 +54,17 @@ fn main() -> anyhow::Result<()> {
     }
 
     let mut topics = app.topics();
+    // Dropped when `main` returns, which shows the taskbar again whatever the way out (Ctrl+C,
+    // error, panic).
+    let taskbar = config
+        .hide
+        .as_ref()
+        .is_some_and(|hide| hide.taskbar)
+        .then(Taskbar::hide);
+    if taskbar.is_some() {
+        // Windows: the taskbar being shown again; Session: Explorer restarting.
+        topics.extend([Topic::Windows, Topic::Session]);
+    }
     if args.watch_events {
         topics.extend(Topic::ALL);
     }
@@ -78,6 +90,9 @@ fn main() -> anyhow::Result<()> {
                 {
                     log::info!("  {cover:?}: {:?}", sources.images().get(cover));
                 }
+            }
+            if let Some(taskbar) = &taskbar {
+                taskbar.on_event(&event);
             }
             app.handle(event);
         });
