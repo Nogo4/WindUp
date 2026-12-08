@@ -42,7 +42,8 @@ pub struct Sources {
 }
 
 impl Sources {
-    pub fn start(topics: &HashSet<Topic>) -> anyhow::Result<Self> {
+    /// `block_task_view` swallows Win+Tab: unlike the topics, it changes what the user can do.
+    pub fn start(topics: &HashSet<Topic>, block_task_view: bool) -> anyhow::Result<Self> {
         queue::init();
         let timer = if topics.contains(&Topic::Time) {
             Some(timer::ClockTimer::start()?)
@@ -63,8 +64,8 @@ impl Sources {
             topics.contains(&Topic::Keyboard),
             topics.contains(&Topic::Mouse),
         );
-        let input = if keyboard || mouse {
-            Some(input::InputHooks::start(keyboard, mouse)?)
+        let input = if keyboard || mouse || block_task_view {
+            Some(input::InputHooks::start(keyboard, mouse, block_task_view)?)
         } else {
             None
         };

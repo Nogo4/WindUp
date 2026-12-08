@@ -68,7 +68,8 @@ fn main() -> anyhow::Result<()> {
     if args.watch_events {
         topics.extend(Topic::ALL);
     }
-    let sources = Sources::start(&topics)?;
+    let block_task_view = config.hide.as_ref().is_some_and(|hide| hide.task_view);
+    let sources = Sources::start(&topics, block_task_view)?;
 
     log::info!("WindUp started, Ctrl+C to quit");
     message_loop::run(|msg| {

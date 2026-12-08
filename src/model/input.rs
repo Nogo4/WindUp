@@ -15,6 +15,7 @@ impl Key {
     pub const ALT_RIGHT: Key = Key(0xA5);
     pub const WIN_LEFT: Key = Key(0x5B);
     pub const WIN_RIGHT: Key = Key(0x5C);
+    pub const TAB: Key = Key(0x09);
     pub const CAPS_LOCK: Key = Key(0x14);
     pub const NUM_LOCK: Key = Key(0x90);
     pub const SCROLL_LOCK: Key = Key(0x91);

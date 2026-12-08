@@ -7,6 +7,9 @@ use serde::Deserialize;
 pub struct HideConfig {
     /// The taskbar, with the Task View button and the notification and clock flyouts.
     pub taskbar: bool,
+    /// The Task View (virtual desktops overview): Win+Tab is swallowed. The other virtual desktop
+    /// shortcuts, like Win+Ctrl+Left/Right, keep working.
+    pub task_view: bool,
 }
 
 #[cfg(test)]
@@ -26,5 +29,12 @@ mod tests {
         let loaded = parse("[hide]\ntaskbar = true\n");
         assert!(loaded.errors.is_empty());
         assert!(loaded.config.hide.unwrap().taskbar);
+    }
+
+    #[test]
+    fn task_view_can_be_hidden() {
+        let loaded = parse("[hide]\ntask_view = true\n");
+        let hide = loaded.config.hide.unwrap();
+        assert!(hide.task_view && !hide.taskbar);
     }
 }

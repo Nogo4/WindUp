@@ -1,5 +1,6 @@
 //! Keyboard and mouse, through low-level hooks. Observation only: every key and click is passed
-//! on with `CallNextHookEx`, nothing is ever blocked.
+//! on with `CallNextHookEx`, with one opt-in exception: when asked (`[hide] task_view`), Win+Tab
+//! is swallowed so that the Task View cannot open.
 //!
 //! Windows calls a low-level hook through the message loop of the thread that installed it, and
 //! the whole system's input waits for the answer. On the main thread, a slow redraw would make
@@ -18,13 +19,14 @@ use windows::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetKeyState, VIRTUAL_KEY, VK_CAPITAL, VK_NUMLOCK, VK_SCROLL,
+    GetKeyState, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_KEYUP,
+    SendInput, VIRTUAL_KEY, VK_CAPITAL, VK_NUMLOCK, VK_SCROLL,
 };
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 use super::queue;
 use crate::model::{Key, LockKeys, Point};
-use keyboard::Keyboard;
+use keyboard::{Keyboard, Verdict};
 
 thread_local! {
     /// Lives on the hook thread, the only one calling the keyboard hook.
@@ -37,11 +39,12 @@ pub struct InputHooks {
 }
 
 impl InputHooks {
-    pub fn start(keyboard: bool, mouse: bool) -> anyhow::Result<Self> {
+    /// `block_task_view` needs the keyboard hook even when nobody wants keyboard events.
+    pub fn start(keyboard: bool, mouse: bool, block_task_view: bool) -> anyhow::Result<Self> {
         let (started, thread) = mpsc::channel();
         let handle = std::thread::Builder::new()
             .name("input hooks".into())
-            .spawn(move || run(keyboard, mouse, started))?;
+            .spawn(move || run(keyboard || block_task_view, mouse, block_task_view, started))?;
         let thread = thread
             .recv()
             .context("the input hook thread stopped at startup")?;
@@ -61,7 +64,7 @@ impl Drop for InputHooks {
     }
 }
 
-fn run(keyboard: bool, mouse: bool, started: mpsc::Sender<u32>) {
+fn run(keyboard: bool, mouse: bool, block_task_view: bool, started: mpsc::Sender<u32>) {
     let mut msg = MSG::default();
     // A thread only gets a message queue once it calls a message function: create it now, so
     // the WM_QUIT posted by `drop` cannot be lost.
@@ -70,7 +73,7 @@ fn run(keyboard: bool, mouse: bool, started: mpsc::Sender<u32>) {
 
     let mut hooks = Vec::new();
     if keyboard {
-        let state = Keyboard::new(lock_keys());
+        let state = Keyboard::new(lock_keys(), block_task_view);
         queue::push(state.initial());
         KEYBOARD.set(Some(state));
         hooks.extend(install(WH_KEYBOARD_LL, keyboard_hook));
@@ -113,14 +116,51 @@ unsafe extern "system" fn keyboard_hook(code: i32, wparam: WPARAM, lparam: LPARA
         // SAFETY: for HC_ACTION, lParam points to a KBDLLHOOKSTRUCT valid during the call.
         let info = unsafe { &*(lparam.0 as *const KBDLLHOOKSTRUCT) };
         let down = !info.flags.contains(LLKHF_UP);
-        let events = KEYBOARD.with_borrow_mut(|keyboard| {
+        // Our own key that cancels the Start menu: not a real key press.
+        if info.flags.contains(LLKHF_INJECTED) && info.vkCode == u32::from(CANCEL_START_KEY.0) {
+            return unsafe { CallNextHookEx(None, code, wparam, lparam) };
+        }
+        let key = Key(info.vkCode as u16);
+        let (events, verdict) = KEYBOARD.with_borrow_mut(|keyboard| {
             keyboard
                 .as_mut()
-                .map(|keyboard| keyboard.key(Key(info.vkCode as u16), down))
+                .map_or((Vec::new(), Verdict::Pass), |keyboard| {
+                    let events = keyboard.key(key, down);
+                    (events, keyboard.verdict(key, down))
+                })
         });
-        queue::push(events.into_iter().flatten());
+        queue::push(events);
+        if let Verdict::Swallow { cancel_start } = verdict {
+            if cancel_start {
+                cancel_start_menu();
+            }
+            // A non-zero result stops the key here.
+            return LRESULT(1);
+        }
     }
     unsafe { CallNextHookEx(None, code, wparam, lparam) }
+}
+
+/// A key that does nothing, but counts as "another key pressed" for the Start menu.
+const CANCEL_START_KEY: VIRTUAL_KEY = VIRTUAL_KEY(0xE8);
+
+/// Presses and releases a key that does nothing while Win is held. Without it, releasing Win
+/// after a swallowed Win+Tab would open the Start menu.
+fn cancel_start_menu() {
+    let key = |flags| INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT {
+                wVk: CANCEL_START_KEY,
+                dwFlags: flags,
+                ..Default::default()
+            },
+        },
+    };
+    let inputs = [key(KEYBD_EVENT_FLAGS(0)), key(KEYEVENTF_KEYUP)];
+    if unsafe { SendInput(&inputs, size_of::<INPUT>() as i32) } != inputs.len() as u32 {
+        log::error!("SendInput: {}", windows::core::Error::from_thread());
+    }
 }
 
 unsafe extern "system" fn mouse_hook(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
