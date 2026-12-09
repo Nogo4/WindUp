@@ -46,18 +46,6 @@ pub fn is_wake(msg: &MSG) -> bool {
     msg.hwnd.is_invalid() && msg.message == WM_WAKE
 }
 
-/// Posts the wake-up again if events are waiting. A modal loop (a menu) drops the wake-up
-/// posted while it ran, and `push` only posts one when the queue was empty: without this, the
-/// events would wait forever.
-pub fn rewake() {
-    let waiting = !pending().is_empty();
-    let thread = LOOP_THREAD.load(Ordering::SeqCst);
-    if waiting && let Err(e) = unsafe { PostThreadMessageW(thread, WM_WAKE, WPARAM(0), LPARAM(0)) }
-    {
-        log::error!("PostThreadMessageW: {e}");
-    }
-}
-
 pub fn drain() -> Vec<Event> {
     std::mem::take(&mut pending().0)
 }

@@ -1,19 +1,38 @@
-use super::{Animation, PointerInput, Rect, Scene, Size, TextStyle};
+use std::time::Duration;
+
+use super::{Animation, LayerInput, Rect, Scene, Size, TextStyle};
 
 /// A surface on screen owned by the backend (with DirectComposition: a window and its visual).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LayerId(pub usize);
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LayerKind {
+    /// Clicks go through it to the windows underneath.
+    Passive,
+    /// Gets pointer input, but never takes the focus from the user's window.
+    Interactive,
+    /// Takes the focus while it is shown, to get keys and to hear when the user clicks
+    /// elsewhere (a menu). The window that had it gets it back if the popup is removed while
+    /// still focused.
+    Popup,
+}
+
 pub trait Backend: TextMeasurer {
-    /// Creates a layer covering `bounds`, in screen DIPs. Clicks go through a layer to the
-    /// windows underneath unless it is `interactive`.
-    fn create_layer(&mut self, bounds: Rect, interactive: bool) -> anyhow::Result<LayerId>;
+    /// Creates a layer covering `bounds`, in screen DIPs.
+    fn create_layer(&mut self, bounds: Rect, kind: LayerKind) -> anyhow::Result<LayerId>;
+    /// Takes the layer off the screen. Its id may be given to a new layer.
+    fn remove_layer(&mut self, layer: LayerId);
     fn draw(&mut self, layer: LayerId, scene: &Scene) -> anyhow::Result<()>;
     fn animate(&mut self, layer: LayerId, animation: &Animation) -> anyhow::Result<()>;
     /// Makes every change since the last commit visible at once.
     fn commit(&mut self) -> anyhow::Result<()>;
-    /// What the pointer did over interactive layers since the last call, oldest first.
-    fn take_input(&mut self) -> Vec<(LayerId, PointerInput)>;
+    /// What happened over interactive layers since the last call, oldest first.
+    fn take_input(&mut self) -> Vec<(LayerId, LayerInput)>;
+    /// Sends `InputKind::Timer` to the layer after `delay`, replacing its pending timer.
+    fn set_timer(&mut self, layer: LayerId, delay: Duration);
+    /// Sends `InputKind::Frame` to the layer once the screen shows its next frame.
+    fn request_frame(&mut self, layer: LayerId);
 }
 
 /// Only the graphics library knows how wide a text will be, but components need it for layout.

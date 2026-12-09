@@ -5,13 +5,18 @@ use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    ReleaseCapture, SetCapture, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent,
+    ReleaseCapture, SetCapture, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent, VIRTUAL_KEY, VK_DOWN,
+    VK_ESCAPE, VK_RETURN, VK_SPACE, VK_UP,
 };
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::w;
 
+use super::frames;
 use crate::model::MouseButton;
-use crate::render::PointerKind;
+use crate::render::{InputKind, LayerKind, NavKey};
+
+/// The longest step an animation takes at once.
+const MAX_FRAME: std::time::Duration = std::time::Duration::from_millis(50);
 
 const CLASS: windows::core::PCWSTR = w!("WindUpLayer");
 
@@ -23,13 +28,18 @@ const WM_INPUT_WAKE: u32 = WM_APP + 1;
 /// pulling in for one constant.
 const WM_MOUSELEAVE: u32 = 0x02A3;
 
-/// Pointer input recorded by the window procedure, in physical pixels: the backend turns it
-/// into DIPs. Everything runs on the loop thread.
+/// Each layer has one timer at most: setting it again replaces it.
+const TIMER: usize = 1;
+
+/// Input recorded by the window procedure, in physical pixels: the backend turns it into DIPs.
+/// Everything runs on the loop thread.
 pub struct RawInput {
     pub hwnd: HWND,
-    pub kind: PointerKind,
+    pub kind: InputKind,
     pub x: i32,
     pub y: i32,
+    pub shift: bool,
+    pub ctrl: bool,
 }
 
 thread_local! {
@@ -47,12 +57,14 @@ thread_local! {
 ///   leave `WS_EX_TRANSPARENT` out.
 /// - `WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE`: no taskbar or Alt+Tab entry, never steals focus,
 ///   even when clicked: the window that had the focus keeps it.
+/// - Popups (menus) do take the focus: it is how they get keys, and hear that the user clicked
+///   elsewhere (they lose it) without a mouse hook.
 pub fn create(
     x: i32,
     y: i32,
     width: i32,
     height: i32,
-    interactive: bool,
+    kind: LayerKind,
 ) -> windows::core::Result<HWND> {
     static REGISTER: Once = Once::new();
     unsafe {
@@ -69,13 +81,12 @@ pub fn create(
                 log::error!("RegisterClassW: {}", windows::core::Error::from_thread());
             }
         });
-        let mut style = WS_EX_NOREDIRECTIONBITMAP
-            | WS_EX_LAYERED
-            | WS_EX_TOPMOST
-            | WS_EX_TOOLWINDOW
-            | WS_EX_NOACTIVATE;
-        if !interactive {
-            style |= WS_EX_TRANSPARENT;
+        let mut style =
+            WS_EX_NOREDIRECTIONBITMAP | WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW;
+        match kind {
+            LayerKind::Passive => style |= WS_EX_NOACTIVATE | WS_EX_TRANSPARENT,
+            LayerKind::Interactive => style |= WS_EX_NOACTIVATE,
+            LayerKind::Popup => {}
         }
         let hwnd = CreateWindowExW(
             style,
@@ -93,7 +104,16 @@ pub fn create(
         )?;
         // A layered window stays invisible until its attributes are set once.
         SetLayeredWindowAttributes(hwnd, COLORREF(0), 255, LWA_ALPHA)?;
-        let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        if kind == LayerKind::Popup {
+            let _ = ShowWindow(hwnd, SW_SHOW);
+            // Allowed: the user just clicked one of our layers. If Windows refuses anyway, the
+            // popup still works with the mouse, and closes when another window gets the focus.
+            if !SetForegroundWindow(hwnd).as_bool() {
+                log::debug!("popup: SetForegroundWindow refused");
+            }
+        } else {
+            let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        }
         Ok(hwnd)
     }
 }
@@ -106,51 +126,103 @@ pub fn destroy(hwnd: HWND) {
     }
 }
 
+/// Sends `InputKind::Timer` to the layer once `delay_ms` are over.
+pub fn set_timer(hwnd: HWND, delay_ms: u32) {
+    if unsafe { SetTimer(Some(hwnd), TIMER, delay_ms.max(USER_TIMER_MINIMUM), None) } == 0 {
+        log::warn!("SetTimer: {}", windows::core::Error::from_thread());
+    }
+}
+
+pub fn is_foreground(hwnd: HWND) -> bool {
+    unsafe { GetForegroundWindow() == hwnd }
+}
+
 /// The input recorded since the last call.
 pub fn take_input() -> Vec<RawInput> {
     INPUT.with_borrow_mut(std::mem::take)
 }
 
+/// `MK_SHIFT` and `MK_CONTROL` in the `wParam` of mouse messages.
+const MK_SHIFT: usize = 0x0004;
+const MK_CONTROL: usize = 0x0008;
+
 extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     let kind = match msg {
         // A click on a WS_EX_NOACTIVATE window can still activate it on some paths: refuse.
-        WM_MOUSEACTIVATE => return LRESULT(MA_NOACTIVATE as isize),
+        // Popups are meant to be activated.
+        WM_MOUSEACTIVATE if !is_popup(hwnd) => return LRESULT(MA_NOACTIVATE as isize),
         WM_MOUSEMOVE => {
             track_leave(hwnd);
-            Some(PointerKind::Move)
+            Some(InputKind::Move)
         }
         WM_MOUSELEAVE => {
             TRACKED.set(None);
-            Some(PointerKind::Leave)
+            Some(InputKind::Leave)
         }
         // Captured while held, so that the release reaches us even off the layer: a drag ends
         // where the pointer is.
         WM_LBUTTONDOWN => {
             unsafe { SetCapture(hwnd) };
-            Some(PointerKind::Press(MouseButton::Left))
+            Some(InputKind::Press(MouseButton::Left))
         }
         WM_LBUTTONUP => {
             let _ = unsafe { ReleaseCapture() };
-            Some(PointerKind::Release(MouseButton::Left))
+            Some(InputKind::Release(MouseButton::Left))
         }
-        WM_RBUTTONDOWN => Some(PointerKind::Press(MouseButton::Right)),
-        WM_RBUTTONUP => Some(PointerKind::Release(MouseButton::Right)),
-        WM_MBUTTONDOWN => Some(PointerKind::Press(MouseButton::Middle)),
-        WM_MBUTTONUP => Some(PointerKind::Release(MouseButton::Middle)),
+        WM_RBUTTONDOWN => Some(InputKind::Press(MouseButton::Right)),
+        WM_RBUTTONUP => Some(InputKind::Release(MouseButton::Right)),
+        WM_MBUTTONDOWN => Some(InputKind::Press(MouseButton::Middle)),
+        WM_MBUTTONUP => Some(InputKind::Release(MouseButton::Middle)),
+        WM_TIMER if wparam.0 == TIMER => {
+            let _ = unsafe { KillTimer(Some(hwnd), TIMER) };
+            Some(InputKind::Timer)
+        }
+        // A long pause (the window was busy) counts as one frame, so nothing leaps.
+        frames::WM_FRAME => Some(InputKind::Frame(
+            std::time::Duration::from_micros(wparam.0 as u64).min(MAX_FRAME),
+        )),
+        WM_ACTIVATE if (wparam.0 & 0xffff) as u32 == WA_INACTIVE => Some(InputKind::Deactivated),
+        WM_KEYDOWN => match VIRTUAL_KEY(wparam.0 as u16) {
+            VK_UP => Some(InputKind::Key(NavKey::Up)),
+            VK_DOWN => Some(InputKind::Key(NavKey::Down)),
+            VK_RETURN | VK_SPACE => Some(InputKind::Key(NavKey::Enter)),
+            VK_ESCAPE => Some(InputKind::Key(NavKey::Escape)),
+            _ => None,
+        },
         _ => None,
     };
     if let Some(kind) = kind {
-        // Client coordinates, signed: the low and high words of lParam.
-        let x = (lparam.0 & 0xffff) as i16 as i32;
-        let y = ((lparam.0 >> 16) & 0xffff) as i16 as i32;
-        INPUT.with_borrow_mut(|input| input.push(RawInput { hwnd, kind, x, y }));
+        let mut input = RawInput {
+            hwnd,
+            kind,
+            x: 0,
+            y: 0,
+            shift: false,
+            ctrl: false,
+        };
+        if kind.is_pointer() {
+            // Client coordinates, signed: the low and high words of lParam.
+            input.x = (lparam.0 & 0xffff) as i16 as i32;
+            input.y = ((lparam.0 >> 16) & 0xffff) as i16 as i32;
+            input.shift = wparam.0 & MK_SHIFT != 0;
+            input.ctrl = wparam.0 & MK_CONTROL != 0;
+        }
+        INPUT.with_borrow_mut(|queue| queue.push(input));
         let thread = unsafe { GetCurrentThreadId() };
         let _ = unsafe { PostThreadMessageW(thread, WM_INPUT_WAKE, WPARAM(0), LPARAM(0)) };
+        if msg == WM_ACTIVATE {
+            // Activation also goes through the default handling (focus, caption state).
+            return unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) };
+        }
         return LRESULT(0);
     }
     unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
 }
 
+fn is_popup(hwnd: HWND) -> bool {
+    let style = unsafe { GetWindowLongW(hwnd, GWL_EXSTYLE) } as u32;
+    style & WS_EX_NOACTIVATE.0 == 0
+}
 /// Windows only sends `WM_MOUSELEAVE` when asked, and forgets after sending it once.
 fn track_leave(hwnd: HWND) {
     if TRACKED.get() == Some(hwnd) {

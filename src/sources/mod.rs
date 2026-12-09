@@ -148,11 +148,6 @@ impl Sources {
         })
     }
 
-    /// To call after a modal loop (a menu) ran on the loop thread: see `queue::rewake`.
-    pub fn rewake(&self) {
-        queue::rewake();
-    }
-
     /// Asks the tasks source to change the pins. Does nothing when it does not run.
     pub fn tasks(&self, command: TasksCommand) {
         if let Some(tasks) = &self.tasks {

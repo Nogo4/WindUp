@@ -13,10 +13,9 @@ mod validate;
 
 use serde::Deserialize;
 
-#[cfg(test)]
-pub use bar::FontOverride;
 pub use bar::{
-    BarConfig, Indicator, ModuleKind, MultiWindow, StackClick, StyleOverride, TasksConfig,
+    BarConfig, FontOverride, Indicator, MenuConfig, ModuleKind, MultiWindow, StackClick,
+    StyleOverride, TasksConfig, TooltipConfig,
 };
 pub use clock::ClockConfig;
 pub use hide::HideConfig;

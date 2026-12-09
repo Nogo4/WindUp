@@ -10,7 +10,7 @@ use super::validate::{
     hex_color, non_negative, optional_font_weight, optional_hex_color, optional_non_negative,
     optional_positive, positive,
 };
-use crate::render::Color;
+use crate::render::{Color, Easing};
 
 /// What can be placed in the bar's `left`, `center` and `right` lists.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -52,6 +52,8 @@ pub struct BarConfig {
     pub center: Vec<ModuleKind>,
     pub right: Vec<ModuleKind>,
     pub tasks: TasksConfig,
+    pub menu: MenuConfig,
+    pub tooltip: TooltipConfig,
     pub animation: AnimationConfig,
 }
 
@@ -77,6 +79,8 @@ impl Default for BarConfig {
             center: vec![ModuleKind::Tasks],
             right: Vec::new(),
             tasks: TasksConfig::default(),
+            menu: MenuConfig::default(),
+            tooltip: TooltipConfig::default(),
             animation: AnimationConfig::default(),
         }
     }
@@ -194,13 +198,13 @@ pub enum StackClick {
     List,
 }
 
-/// The words of the right-click menu.
+/// The words of the menu. Its first item, which opens a new window, is the application's name,
+/// as on Windows.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct MenuLabels {
     pub pin: String,
     pub unpin: String,
-    pub new_window: String,
     pub close: String,
     pub close_all: String,
 }
@@ -210,10 +214,122 @@ impl Default for MenuLabels {
         Self {
             pin: "Pin to the bar".into(),
             unpin: "Unpin from the bar".into(),
-            new_window: "New window".into(),
             close: "Close window".into(),
             close_all: "Close all windows".into(),
         }
+    }
+}
+
+/// Declares a popup's section: the keys of the box every popup is drawn in, then its own keys
+/// with their default value.
+macro_rules! popup_config {
+    (
+        $(#[$meta:meta])*
+        $name:ident {
+            $(
+                $(#[$field_meta:meta])*
+                $field:ident: $ty:ty = $default:expr,
+            )*
+        }
+    ) => {
+        $(#[$meta])*
+        #[derive(Debug, Clone, PartialEq, Deserialize)]
+        #[serde(default, deny_unknown_fields)]
+        pub struct $name {
+            #[serde(deserialize_with = "hex_color")]
+            pub background: Color,
+            /// Left out: the bar's.
+            #[serde(deserialize_with = "optional_hex_color")]
+            pub foreground: Option<Color>,
+            #[serde(deserialize_with = "non_negative")]
+            pub radius: f32,
+            /// 0 draws no border.
+            #[serde(deserialize_with = "non_negative")]
+            pub border_width: f32,
+            #[serde(deserialize_with = "hex_color")]
+            pub border_color: Color,
+            /// Under the popup, fading out around it. Fully transparent: none.
+            #[serde(deserialize_with = "hex_color")]
+            pub shadow: Color,
+            /// Between the popup and the button it belongs to.
+            #[serde(deserialize_with = "non_negative")]
+            pub gap: f32,
+            /// Each key left out is the bar's.
+            pub font: FontOverride,
+            /// A short slide away from the bar when it opens.
+            pub animation: AnimationConfig,
+            $(
+                $(#[$field_meta])*
+                pub $field: $ty,
+            )*
+        }
+
+        impl Default for $name {
+            fn default() -> Self {
+                Self {
+                    background: Color::rgba(0x1e, 0x1e, 0x2e, 0.96),
+                    foreground: None,
+                    radius: 8.0,
+                    border_width: 1.0,
+                    border_color: Color::rgba(0xff, 0xff, 0xff, 0.1),
+                    shadow: Color::rgba(0, 0, 0, 0.35),
+                    gap: 8.0,
+                    font: FontOverride::default(),
+                    animation: AnimationConfig {
+                        duration: 120,
+                        easing: Easing::EaseOutCubic,
+                    },
+                    $($field: $default,)*
+                }
+            }
+        }
+    };
+}
+
+popup_config! {
+    /// `[bar.menu]`: the menu of a button (right click, or a click on a stack in `list` mode).
+    MenuConfig {
+        /// Between the menu's edge and its items.
+        #[serde(deserialize_with = "non_negative")]
+        padding: f32 = 6.0,
+        #[serde(deserialize_with = "positive")]
+        item_height: f32 = 32.0,
+        /// Left and right, inside an item.
+        #[serde(deserialize_with = "non_negative")]
+        item_padding: f32 = 10.0,
+        #[serde(deserialize_with = "non_negative")]
+        item_radius: f32 = 6.0,
+        /// Behind the item under the pointer or chosen with the arrow keys.
+        #[serde(deserialize_with = "hex_color")]
+        hover: Color = Color::rgba(0xff, 0xff, 0xff, 0.08),
+        /// The line between groups of items. Fully transparent: none.
+        #[serde(deserialize_with = "hex_color")]
+        separator: Color = Color::rgba(0xff, 0xff, 0xff, 0.08),
+        /// 0 shows no icons.
+        #[serde(deserialize_with = "non_negative")]
+        icon_size: f32 = 16.0,
+        #[serde(deserialize_with = "non_negative")]
+        min_width: f32 = 200.0,
+        /// Longer labels are cut.
+        #[serde(deserialize_with = "positive")]
+        max_width: f32 = 360.0,
+    }
+}
+
+popup_config! {
+    /// `[bar.tooltip]`: the name shown when the pointer rests on a button.
+    TooltipConfig {
+        enabled: bool = true,
+        /// Milliseconds the pointer must rest on a button. Once a tooltip shows, moving to
+        /// another button shows its own at once.
+        delay: u64 = 400,
+        #[serde(deserialize_with = "positive")]
+        height: f32 = 28.0,
+        /// Left and right, around the text.
+        #[serde(deserialize_with = "non_negative")]
+        padding: f32 = 10.0,
+        #[serde(deserialize_with = "positive")]
+        max_width: f32 = 320.0,
     }
 }
 
@@ -241,6 +357,9 @@ module_config! {
         /// Behind the button under the pointer.
         #[serde(deserialize_with = "hex_color")]
         hover: Color = Color::rgba(0xff, 0xff, 0xff, 0.08),
+        /// Behind the button held down.
+        #[serde(deserialize_with = "hex_color")]
+        pressed: Color = Color::rgba(0xff, 0xff, 0xff, 0.05),
         /// Behind the button of a window asking for attention, until it gets the focus.
         #[serde(deserialize_with = "hex_color")]
         attention: Color = Color::rgba(0xf3, 0x8b, 0xa8, 0.45),
@@ -253,6 +372,9 @@ module_config! {
         /// The widest a title gets before it is cut.
         #[serde(deserialize_with = "positive")]
         title_width: f32 = 140.0,
+        /// Milliseconds buttons take to glide to their place (a pin making room for another, a
+        /// window opening or closing). 0: they jump.
+        slide: u64 = 180,
         labels: MenuLabels = MenuLabels::default(),
     }
 }

@@ -131,13 +131,5 @@ fn perform(action: Action, sources: &Sources) {
         Action::Pin(app) => sources.tasks(TasksCommand::Pin(app)),
         Action::Unpin(app) => sources.tasks(TasksCommand::Unpin(app)),
         Action::MovePin { from, to } => sources.tasks(TasksCommand::Move { from, to }),
-        Action::Menu(items) => {
-            let labels: Vec<String> = items.iter().map(|item| item.label.clone()).collect();
-            let chosen = platform::menu::show(&labels);
-            sources.rewake();
-            if let Some(item) = chosen.and_then(|i| items.into_iter().nth(i)) {
-                perform(item.action, sources);
-            }
-        }
     }
 }

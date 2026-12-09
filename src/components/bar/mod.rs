@@ -7,6 +7,7 @@ mod tasks;
 use std::collections::HashSet;
 use std::time::Duration;
 
+use super::popup::{MenuStyle, TooltipStyle};
 use super::{Component, Entrance, Response, Widget};
 use crate::config::{BarConfig, Edge, Length, ModuleKind, Position};
 use crate::model::{State, Topic};
@@ -146,6 +147,8 @@ fn module(kind: ModuleKind, config: &BarConfig) -> Box<dyn Widget> {
         ModuleKind::Tasks => Box::new(tasks::Tasks::new(
             &config.tasks,
             Style::resolve(config, &config.tasks.style()),
+            MenuStyle::resolve(&config.menu, config),
+            TooltipStyle::resolve(&config.tooltip, config),
         )),
     }
 }
@@ -182,6 +185,10 @@ impl Widget for Bar {
         scene
     }
 
+    fn animating(&self) -> bool {
+        self.slots.iter().flatten().any(|module| module.animating())
+    }
+
     fn interactive(&self) -> bool {
         self.slots
             .iter()
@@ -189,10 +196,31 @@ impl Widget for Bar {
             .any(|module| module.interactive())
     }
 
-    fn pointer(&mut self, input: PointerInput, area: Rect) -> Response {
+    fn pointer(&mut self, input: LayerInput, area: Rect) -> Response {
         let layout = self.layout(area);
+        // Every module that moves gets its frame.
+        if let InputKind::Frame(_) = input.kind {
+            let mut response = Response::default();
+            for (slot, index, rect) in layout {
+                let module = self.module_mut((slot, index));
+                if module.animating() {
+                    response.redraw |= module.pointer(input, rect).redraw;
+                }
+            }
+            return response;
+        }
+        // A timer has no position: it goes to the module under the pointer, which asked for it.
+        if !input.kind.is_pointer() {
+            let Some(&(slot, index, rect)) = self
+                .hovered
+                .and_then(|key| layout.iter().find(|(s, i, _)| (*s, *i) == key))
+            else {
+                return Response::default();
+            };
+            return self.module_mut((slot, index)).pointer(input, rect);
+        }
         let under = match input.kind {
-            PointerKind::Leave => None,
+            InputKind::Leave => None,
             _ => layout
                 .iter()
                 .find(|(.., rect)| rect.contains(input.x, input.y))
@@ -204,17 +232,25 @@ impl Widget for Bar {
             && Some(left) != under.map(|(key, _)| key)
             && let Some(&(.., rect)) = layout.iter().find(|(s, i, _)| (*s, *i) == left)
         {
-            let leave = PointerInput {
-                kind: PointerKind::Leave,
+            let leave = LayerInput {
+                kind: InputKind::Leave,
                 ..input
             };
-            response.redraw |= self.module_mut(left).pointer(leave, rect).redraw;
+            let left = self.module_mut(left).pointer(leave, rect);
+            response.redraw |= left.redraw;
+            response.tip = left.tip;
         }
         self.hovered = under.map(|(key, _)| key);
         if let Some((key, rect)) = under {
             let inner = self.module_mut(key).pointer(input, rect);
-            response.redraw |= inner.redraw;
-            response.action = inner.action;
+            response = Response {
+                redraw: response.redraw || inner.redraw,
+                tip: match inner.tip {
+                    crate::components::Tip::Keep => response.tip,
+                    tip => tip,
+                },
+                ..inner
+            };
         }
         response
     }
@@ -357,13 +393,9 @@ mod tests {
         bar.update(&with_tasks(&[1]));
         // One 40 wide button, centered: the tasks module is 52 wide with its padding.
         let x: f32 = (1920.0 - 52.0) / 2.0 + 6.0 + 20.0;
-        let at = |kind| PointerInput {
-            kind,
-            x: x.round(),
-            y: 24.0,
-        };
-        bar.pointer(at(PointerKind::Press(MouseButton::Left)));
-        let response = bar.pointer(at(PointerKind::Release(MouseButton::Left)));
+        let at = |kind| LayerInput::at(kind, x.round(), 24.0);
+        bar.pointer(at(InputKind::Press(MouseButton::Left)));
+        let response = bar.pointer(at(InputKind::Release(MouseButton::Left)));
         assert_eq!(response.action, Some(Action::Focus(WindowId(1))));
     }
 }

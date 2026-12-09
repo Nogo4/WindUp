@@ -1,12 +1,22 @@
 use std::collections::HashSet;
 
-use crate::components::{Action, Component};
+use crate::components::popup::{self, MenuView, TooltipView};
+use crate::components::{Action, Component, MenuRequest, Tip, TooltipRequest};
 use crate::model::{Event, State, Topic};
-use crate::render::{Backend, LayerId, Rect};
+use crate::render::{Backend, InputKind, LayerId, LayerKind, Rect, Scene, Size, TextStyle};
 
 struct Mounted {
     component: Component,
     layer: LayerId,
+    /// Where its layer is, in screen DIPs.
+    bounds: Rect,
+}
+
+/// A popup on screen: its layer, and where its box is in that layer.
+struct Shown<V> {
+    layer: LayerId,
+    area: Rect,
+    view: V,
 }
 
 /// Ties events, state, components and the rendering backend together.
@@ -14,6 +24,10 @@ pub struct App {
     state: State,
     backend: Box<dyn Backend>,
     mounted: Vec<Mounted>,
+    /// The monitor components are placed on, in DIPs: popups stay within it.
+    screen: Rect,
+    menu: Option<Shown<MenuView>>,
+    tooltip: Option<Shown<TooltipView>>,
 }
 
 impl App {
@@ -22,6 +36,9 @@ impl App {
             state: State::default(),
             backend,
             mounted: Vec::new(),
+            screen: Rect::default(),
+            menu: None,
+            tooltip: None,
         }
     }
 
@@ -30,17 +47,26 @@ impl App {
     }
 
     pub fn mount(&mut self, mut component: Component, screen: Rect) -> anyhow::Result<()> {
+        self.screen = screen;
         // A component created after the first events shows the current values right away.
         component.update(&self.state);
-        let layer = self
-            .backend
-            .create_layer(component.bounds(screen), component.interactive())?;
+        let bounds = component.bounds(screen);
+        let kind = if component.interactive() {
+            LayerKind::Interactive
+        } else {
+            LayerKind::Passive
+        };
+        let layer = self.backend.create_layer(bounds, kind)?;
         self.backend.draw(layer, &component.render())?;
         if let Some(animation) = component.entrance() {
             self.backend.animate(layer, &animation)?;
         }
         self.backend.commit()?;
-        self.mounted.push(Mounted { component, layer });
+        self.mounted.push(Mounted {
+            component,
+            layer,
+            bounds,
+        });
         Ok(())
     }
 
@@ -53,47 +79,212 @@ impl App {
             .collect()
     }
 
-    /// Hands the pointer input recorded since the last call to the components it happened
+    /// Hands the input recorded since the last call to the components and popups it happened
     /// over. Returns what they asked the system to do.
     pub fn pointer_input(&mut self) -> Vec<Action> {
         let mut actions = Vec::new();
         let mut changed = false;
+        let mut dirty: Vec<usize> = Vec::new();
         for (layer, input) in self.backend.take_input() {
-            let Some(mounted) = self.mounted.iter_mut().find(|m| m.layer == layer) else {
+            if let Some(menu) = &mut self.menu
+                && menu.layer == layer
+            {
+                let response = menu.view.input(input, menu.area);
+                actions.extend(response.action);
+                if response.close {
+                    self.close_menu();
+                    changed = true;
+                } else if response.redraw {
+                    let scene = menu.view.render(menu.area);
+                    changed |= self.draw(layer, &scene, "menu");
+                }
+                continue;
+            }
+            let Some(index) = self.mounted.iter().position(|m| m.layer == layer) else {
                 continue;
             };
+            // A click elsewhere closes what is open, as with any menu.
+            if matches!(input.kind, InputKind::Press(_)) {
+                changed |= self.close_menu() | self.hide_tooltip();
+            }
+            let mounted = &mut self.mounted[index];
             let response = mounted.component.pointer(input);
+            let bounds = mounted.bounds;
+            // Drawn once after the whole batch: mouse moves come several at a time.
+            if response.redraw && !dirty.contains(&index) {
+                dirty.push(index);
+            }
+            if let Some(delay) = response.timer {
+                self.backend.set_timer(layer, delay);
+            }
+            self.next_frame(index);
+            match response.tip {
+                Tip::Keep => {}
+                // No tooltip over an open menu.
+                Tip::Show(request) if self.menu.is_none() => {
+                    changed |= self.show_tooltip(request, bounds);
+                }
+                Tip::Show(_) => {}
+                Tip::Hide => changed |= self.hide_tooltip(),
+            }
+            if let Some(request) = response.menu {
+                self.hide_tooltip();
+                self.close_menu();
+                changed |= self.open_menu(request, bounds);
+            }
             actions.extend(response.action);
-            if !response.redraw {
-                continue;
-            }
-            let component = &mounted.component;
-            match self.backend.draw(mounted.layer, &component.render()) {
-                Ok(()) => changed = true,
-                Err(e) => log::error!("drawing {}: {e:#}", component.name),
-            }
         }
-        if changed && let Err(e) = self.backend.commit() {
-            log::error!("commit: {e:#}");
+        for index in dirty {
+            let component = &self.mounted[index].component;
+            let (scene, name) = (component.render(), component.name.clone());
+            changed |= self.draw(self.mounted[index].layer, &scene, &name);
         }
+        self.commit(changed);
         actions
     }
 
     pub fn handle(&mut self, event: Event) {
         log::debug!("{event:?}");
+        // Another window got the focus: a menu that could not take the focus (Windows can
+        // refuse it) never hears that the user clicked elsewhere.
+        let mut changed = matches!(event, Event::WindowFocused(_)) && self.close_menu();
         self.state.apply(&event);
         let topic = event.topic();
-        let mut changed = false;
-        for mounted in &mut self.mounted {
-            let component = &mut mounted.component;
+        for i in 0..self.mounted.len() {
+            let component = &mut self.mounted[i].component;
             if !component.subscriptions().contains(&topic) || !component.update(&self.state) {
                 continue;
             }
-            match self.backend.draw(mounted.layer, &component.render()) {
-                Ok(()) => changed = true,
-                Err(e) => log::error!("drawing {}: {e:#}", component.name),
+            let (scene, name) = (component.render(), component.name.clone());
+            changed |= self.draw(self.mounted[i].layer, &scene, &name);
+            self.next_frame(i);
+        }
+        self.commit(changed);
+    }
+
+    /// Asks for the next frame while the component moves.
+    fn next_frame(&mut self, index: usize) {
+        let mounted = &self.mounted[index];
+        if mounted.component.animating() {
+            self.backend.request_frame(mounted.layer);
+        }
+    }
+
+    /// Text widths, for the popups to size themselves.
+    fn measure(&self) -> impl Fn(&str, &TextStyle) -> f32 + '_ {
+        |text, style| match self.backend.measure(text, style) {
+            Ok(size) => size.width,
+            // A rough guess beats a popup of no width.
+            Err(_) => text.chars().count() as f32 * style.size * 0.6,
+        }
+    }
+
+    /// Creates a popup's layer next to `anchor` (screen DIPs). Returns its layer and where its
+    /// box is in it.
+    fn open_popup(
+        &mut self,
+        anchor: Rect,
+        size: Size,
+        frame: &popup::Frame,
+        kind: LayerKind,
+        scene: impl Fn(Rect) -> Scene,
+        name: &str,
+    ) -> Option<(LayerId, Rect)> {
+        let (rect, direction) = popup::place(anchor, size, self.screen, frame.gap);
+        let bounds = rect.inflate(popup::MARGIN);
+        let area = Rect {
+            x: popup::MARGIN,
+            y: popup::MARGIN,
+            ..rect
+        };
+        let opened = (|| {
+            let layer = self.backend.create_layer(bounds, kind)?;
+            self.backend.draw(layer, &scene(area))?;
+            if let Some(animation) = popup::entrance(frame, direction) {
+                self.backend.animate(layer, &animation)?;
+            }
+            anyhow::Ok(layer)
+        })();
+        match opened {
+            Ok(layer) => Some((layer, area)),
+            Err(e) => {
+                log::error!("{name}: {e:#}");
+                None
             }
         }
+    }
+
+    fn open_menu(&mut self, request: MenuRequest, owner: Rect) -> bool {
+        let view = MenuView::new(request.menu, request.style, &self.measure());
+        let anchor = request.anchor.offset(owner.x, owner.y);
+        let frame = view.frame().clone();
+        let render = |area| view.render(area);
+        let Some((layer, area)) = self.open_popup(
+            anchor,
+            view.size(),
+            &frame,
+            LayerKind::Popup,
+            render,
+            "menu",
+        ) else {
+            return false;
+        };
+        self.menu = Some(Shown { layer, area, view });
+        true
+    }
+
+    fn show_tooltip(&mut self, request: TooltipRequest, owner: Rect) -> bool {
+        self.hide_tooltip();
+        if !request.style.enabled {
+            return false;
+        }
+        let view = TooltipView::new(request.text, request.style, &self.measure());
+        let anchor = request.anchor.offset(owner.x, owner.y);
+        let frame = view.frame().clone();
+        let render = |area| view.render(area);
+        let Some((layer, area)) = self.open_popup(
+            anchor,
+            view.size(),
+            &frame,
+            LayerKind::Passive,
+            render,
+            "tooltip",
+        ) else {
+            return false;
+        };
+        self.tooltip = Some(Shown { layer, area, view });
+        true
+    }
+
+    /// Whether there was a menu to close.
+    fn close_menu(&mut self) -> bool {
+        let Some(menu) = self.menu.take() else {
+            return false;
+        };
+        self.backend.remove_layer(menu.layer);
+        true
+    }
+
+    fn hide_tooltip(&mut self) -> bool {
+        let Some(tooltip) = self.tooltip.take() else {
+            return false;
+        };
+        self.backend.remove_layer(tooltip.layer);
+        true
+    }
+
+    /// Whether it was drawn.
+    fn draw(&mut self, layer: LayerId, scene: &Scene, name: &str) -> bool {
+        match self.backend.draw(layer, scene) {
+            Ok(()) => true,
+            Err(e) => {
+                log::error!("drawing {name}: {e:#}");
+                false
+            }
+        }
+    }
+
+    fn commit(&mut self, changed: bool) {
         if changed && let Err(e) = self.backend.commit() {
             log::error!("commit: {e:#}");
         }
@@ -125,10 +316,13 @@ mod tests {
     }
 
     impl Backend for FakeBackend {
-        fn create_layer(&mut self, _: Rect, _: bool) -> anyhow::Result<LayerId> {
+        fn create_layer(&mut self, _: Rect, _: LayerKind) -> anyhow::Result<LayerId> {
             self.layers += 1;
             Ok(LayerId(self.layers - 1))
         }
+        fn remove_layer(&mut self, _: LayerId) {}
+        fn set_timer(&mut self, _: LayerId, _: std::time::Duration) {}
+        fn request_frame(&mut self, _: LayerId) {}
         fn draw(&mut self, layer: LayerId, _: &Scene) -> anyhow::Result<()> {
             self.draws.borrow_mut().push(layer);
             Ok(())
@@ -139,7 +333,7 @@ mod tests {
         fn commit(&mut self) -> anyhow::Result<()> {
             Ok(())
         }
-        fn take_input(&mut self) -> Vec<(LayerId, crate::render::PointerInput)> {
+        fn take_input(&mut self) -> Vec<(LayerId, crate::render::LayerInput)> {
             Vec::new()
         }
     }

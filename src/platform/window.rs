@@ -196,7 +196,3 @@ pub fn close(id: WindowId) {
 pub fn process_id_of(id: WindowId) -> u32 {
     process_id(hwnd(id))
 }
-
-pub fn foreground_id() -> Option<WindowId> {
-    foreground().map(id)
-}

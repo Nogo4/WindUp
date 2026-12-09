@@ -4,12 +4,14 @@
 pub mod bar;
 pub mod clock;
 pub mod notifications;
+pub mod popup;
 
 use std::time::Duration;
 
 use crate::config::{Length, Position};
 use crate::model::{AppId, State, Topic, WindowId};
-use crate::render::{AnimatedProperty, Animation, Easing, PointerInput, Rect, Scene, Size};
+use crate::render::{AnimatedProperty, Animation, Easing, LayerInput, Rect, Scene, Size};
+pub use popup::{Menu, MenuItem, MenuRequest, Tip, TooltipRequest};
 
 /// What each kind of element (clock, bar, launcher…) does its own way.
 pub trait Widget {
@@ -28,18 +30,28 @@ pub trait Widget {
         false
     }
 
+    /// Whether it is moving towards where it should be: it then gets `InputKind::Frame` at each frame
+    /// the screen shows, until it stops.
+    fn animating(&self) -> bool {
+        false
+    }
+
     /// Called for pointer input over the widget's layer, `area` being where it draws.
-    fn pointer(&mut self, _input: PointerInput, _area: Rect) -> Response {
+    fn pointer(&mut self, _input: LayerInput, _area: Rect) -> Response {
         Response::default()
     }
 }
 
-/// What a widget wants done after pointer input.
+/// What a widget wants done after input.
 #[derive(Debug, Default, PartialEq)]
 pub struct Response {
     /// What it shows changed (hover, pressed state...).
     pub redraw: bool,
     pub action: Option<Action>,
+    /// Send `InputKind::Timer` after this delay, replacing the pending one.
+    pub timer: Option<Duration>,
+    pub tip: Tip,
+    pub menu: Option<MenuRequest>,
 }
 
 /// Something only the system can do, asked for by a widget. Widgets stay free of Win32: the
@@ -62,14 +74,6 @@ pub enum Action {
         from: usize,
         to: usize,
     },
-    /// Show a menu at the pointer, and do what the chosen item says.
-    Menu(Vec<MenuItem>),
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct MenuItem {
-    pub label: String,
-    pub action: Action,
 }
 
 /// A slide in from the edge the component is placed against, played once when it appears.
@@ -110,7 +114,11 @@ impl Component {
         self.widget.interactive()
     }
 
-    pub fn pointer(&mut self, input: PointerInput) -> Response {
+    pub fn animating(&self) -> bool {
+        self.widget.animating()
+    }
+
+    pub fn pointer(&mut self, input: LayerInput) -> Response {
         let area = self.area();
         self.widget.pointer(input, area)
     }

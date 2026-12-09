@@ -2,18 +2,21 @@
 
 mod device;
 mod draw;
+mod frames;
 mod image;
 mod layer;
 mod text;
 mod window;
+
+use std::time::Duration;
 
 use anyhow::Context;
 use windows::Win32::Graphics::DirectComposition::IDCompositionDesktopDevice;
 use windows::Win32::Graphics::DirectWrite::IDWriteFactory;
 
 use super::{
-    AnimatedProperty, Animation, Backend, LayerId, PointerInput, Rect, Scene, Size, TextMeasurer,
-    TextStyle,
+    AnimatedProperty, Animation, Backend, LayerId, LayerInput, LayerKind, Rect, Scene, Size,
+    TextMeasurer, TextStyle,
 };
 use crate::model::ImageStore;
 use layer::Layer;
@@ -24,7 +27,8 @@ pub struct DCompBackend {
     composition: IDCompositionDesktopDevice,
     dwrite: IDWriteFactory,
     images: image::Images,
-    layers: Vec<Layer>,
+    /// Indexed by `LayerId`. A removed layer leaves a hole, filled by the next one created.
+    layers: Vec<Option<Layer>>,
 }
 
 impl DCompBackend {
@@ -43,6 +47,7 @@ impl DCompBackend {
     fn layer(&self, id: LayerId) -> anyhow::Result<&Layer> {
         self.layers
             .get(id.0)
+            .and_then(Option::as_ref)
             .with_context(|| format!("unknown layer {id:?}"))
     }
 
@@ -52,16 +57,42 @@ impl DCompBackend {
 }
 
 impl Backend for DCompBackend {
-    fn create_layer(&mut self, bounds: Rect, interactive: bool) -> anyhow::Result<LayerId> {
+    fn create_layer(&mut self, bounds: Rect, kind: LayerKind) -> anyhow::Result<LayerId> {
         let pixels = (
             self.px(bounds.x),
             self.px(bounds.y),
             self.px(bounds.width),
             self.px(bounds.height),
         );
-        self.layers
-            .push(Layer::create(&self.composition, pixels, interactive)?);
-        Ok(LayerId(self.layers.len() - 1))
+        let layer = Layer::create(&self.composition, pixels, kind)?;
+        match self.layers.iter().position(Option::is_none) {
+            Some(hole) => {
+                self.layers[hole] = Some(layer);
+                Ok(LayerId(hole))
+            }
+            None => {
+                self.layers.push(Some(layer));
+                Ok(LayerId(self.layers.len() - 1))
+            }
+        }
+    }
+
+    fn remove_layer(&mut self, id: LayerId) {
+        if let Some(slot) = self.layers.get_mut(id.0) {
+            slot.take();
+        }
+    }
+
+    fn set_timer(&mut self, id: LayerId, delay: Duration) {
+        if let Ok(layer) = self.layer(id) {
+            window::set_timer(layer.hwnd, delay.as_millis().min(u32::MAX as u128) as u32);
+        }
+    }
+
+    fn request_frame(&mut self, id: LayerId) {
+        if let Ok(layer) = self.layer(id) {
+            frames::request(layer.hwnd);
+        }
     }
 
     fn draw(&mut self, id: LayerId, scene: &Scene) -> anyhow::Result<()> {
@@ -105,18 +136,20 @@ impl Backend for DCompBackend {
         Ok(())
     }
 
-    fn take_input(&mut self) -> Vec<(LayerId, PointerInput)> {
+    fn take_input(&mut self) -> Vec<(LayerId, LayerInput)> {
         window::take_input()
             .into_iter()
             .filter_map(|raw| {
                 let index = self
                     .layers
                     .iter()
-                    .position(|layer| layer.hwnd == raw.hwnd)?;
-                let input = PointerInput {
+                    .position(|layer| layer.as_ref().is_some_and(|l| l.hwnd == raw.hwnd))?;
+                let input = LayerInput {
                     kind: raw.kind,
                     x: raw.x as f32 / self.scale,
                     y: raw.y as f32 / self.scale,
+                    shift: raw.shift,
+                    ctrl: raw.ctrl,
                 };
                 Some((LayerId(index), input))
             })

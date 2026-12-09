@@ -5,8 +5,10 @@ use windows::Win32::Graphics::DirectComposition::{
 use windows::Win32::Graphics::Dxgi::Common::{
     DXGI_ALPHA_MODE_PREMULTIPLIED, DXGI_FORMAT_B8G8R8A8_UNORM,
 };
+use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, SetForegroundWindow};
 
 use super::window;
+use crate::render::LayerKind;
 
 /// A window and the visual tree DWM composes into it.
 pub struct Layer {
@@ -15,6 +17,8 @@ pub struct Layer {
     _target: IDCompositionTarget,
     pub visual: IDCompositionVisual2,
     pub surface: IDCompositionSurface,
+    /// For a popup: the window that had the focus before it took it.
+    previous_focus: Option<HWND>,
 }
 
 impl Layer {
@@ -22,9 +26,12 @@ impl Layer {
     pub fn create(
         device: &IDCompositionDesktopDevice,
         (x, y, width, height): (i32, i32, i32, i32),
-        interactive: bool,
+        kind: LayerKind,
     ) -> anyhow::Result<Self> {
-        let hwnd = window::create(x, y, width, height, interactive)?;
+        let previous_focus = (kind == LayerKind::Popup)
+            .then(|| unsafe { GetForegroundWindow() })
+            .filter(|hwnd| !hwnd.is_invalid());
+        let hwnd = window::create(x, y, width, height, kind)?;
         let visuals = (|| unsafe {
             let target = device.CreateTargetForHwnd(hwnd, true)?;
             let visual = device.CreateVisual()?;
@@ -44,6 +51,7 @@ impl Layer {
                 _target: target,
                 visual,
                 surface,
+                previous_focus,
             }),
             Err(e) => {
                 window::destroy(hwnd);
@@ -55,6 +63,13 @@ impl Layer {
 
 impl Drop for Layer {
     fn drop(&mut self) {
+        // Still focused: the popup closed on its own (an item was chosen, Escape). Give the
+        // focus back, as a menu does. Otherwise the user already focused something else.
+        if let Some(previous) = self.previous_focus
+            && window::is_foreground(self.hwnd)
+        {
+            let _ = unsafe { SetForegroundWindow(previous) };
+        }
         window::destroy(self.hwnd);
     }
 }
