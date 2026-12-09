@@ -17,6 +17,11 @@ impl Color {
     }
 
     /// Parses `#rrggbb` or `#rrggbbaa`.
+    /// The same color with another opacity.
+    pub const fn with_alpha(self, a: f32) -> Self {
+        Self { a, ..self }
+    }
+
     pub fn from_hex(text: &str) -> Option<Self> {
         let hex = text.strip_prefix('#')?;
         if !matches!(hex.len(), 6 | 8) || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {

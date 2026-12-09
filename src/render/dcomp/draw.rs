@@ -67,6 +67,29 @@ fn command(
                 };
                 dc.FillRoundedRectangle(&rounded, &brush);
             }
+            DrawCommand::RoundedRectOutline {
+                rect,
+                radius,
+                color,
+                width,
+            } => {
+                let brush = dc.CreateSolidColorBrush(&d2d_color(*color), None)?;
+                // Direct2D centers the stroke on the outline: move it half a width inside so
+                // the border stays within `rect`, like CSS borders.
+                let half = width / 2.0;
+                let inner = Rect {
+                    x: rect.x + half,
+                    y: rect.y + half,
+                    width: (rect.width - width).max(0.0),
+                    height: (rect.height - width).max(0.0),
+                };
+                let rounded = D2D1_ROUNDED_RECT {
+                    rect: d2d_rect(inner),
+                    radiusX: (radius - half).max(0.0),
+                    radiusY: (radius - half).max(0.0),
+                };
+                dc.DrawRoundedRectangle(&rounded, &brush, *width, None);
+            }
             DrawCommand::Image { id, rect } => {
                 // Missing or unreadable: draw nothing rather than fail the whole scene.
                 if let Some(bitmap) = images.bitmap(dc, *id) {

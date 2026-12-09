@@ -14,6 +14,13 @@ pub enum DrawCommand {
         style: TextStyle,
         color: Color,
     },
+    /// The border of a rounded rectangle, drawn inside `rect`.
+    RoundedRectOutline {
+        rect: Rect,
+        radius: f32,
+        color: Color,
+        width: f32,
+    },
     /// A picture from the image store, stretched to `rect`.
     Image { id: ImageId, rect: Rect },
 }
@@ -55,9 +62,34 @@ impl Scene {
         self
     }
 
+    pub fn rounded_rect_outline(
+        mut self,
+        rect: Rect,
+        radius: f32,
+        color: Color,
+        width: f32,
+    ) -> Self {
+        self.commands.push(DrawCommand::RoundedRectOutline {
+            rect,
+            radius,
+            color,
+            width,
+        });
+        self
+    }
+
     pub fn image(mut self, id: ImageId, rect: Rect) -> Self {
         self.commands.push(DrawCommand::Image { id, rect });
         self
+    }
+
+    pub fn command(mut self, command: DrawCommand) -> Self {
+        self.commands.push(command);
+        self
+    }
+
+    pub fn into_commands(self) -> Vec<DrawCommand> {
+        self.commands
     }
 
     pub fn commands(&self) -> &[DrawCommand] {
