@@ -92,3 +92,20 @@ pub fn font_weight<'de, D: Deserializer<'de>>(d: D) -> Result<u16, D::Error> {
         )))
     }
 }
+
+/// Same as `hex_color`, for keys whose absence means "inherit".
+pub fn optional_hex_color<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Color>, D::Error> {
+    hex_color(d).map(Some)
+}
+
+pub fn optional_non_negative<'de, D: Deserializer<'de>>(d: D) -> Result<Option<f32>, D::Error> {
+    non_negative(d).map(Some)
+}
+
+pub fn optional_positive<'de, D: Deserializer<'de>>(d: D) -> Result<Option<f32>, D::Error> {
+    positive(d).map(Some)
+}
+
+pub fn optional_font_weight<'de, D: Deserializer<'de>>(d: D) -> Result<Option<u16>, D::Error> {
+    font_weight(d).map(Some)
+}

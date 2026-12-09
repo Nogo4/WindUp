@@ -8,7 +8,7 @@ pub mod notifications;
 use std::time::Duration;
 
 use crate::config::{Length, Position};
-use crate::model::{State, Topic, WindowId};
+use crate::model::{AppId, State, Topic, WindowId};
 use crate::render::{AnimatedProperty, Animation, Easing, PointerInput, Rect, Scene, Size};
 
 /// What each kind of element (clock, bar, launcher…) does its own way.
@@ -44,11 +44,32 @@ pub struct Response {
 
 /// Something only the system can do, asked for by a widget. Widgets stay free of Win32: the
 /// app carries it out.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Action {
     /// Bring the window to the front, restoring it if minimized.
     Focus(WindowId),
     Minimize(WindowId),
+    /// Open a program, a file or a link (`ms-settings:`, `https:`...). A program that already
+    /// runs gets a new instance.
+    Launch(String),
+    /// Ask the window to close, as its close button would.
+    Close(WindowId),
+    CloseAll(Vec<WindowId>),
+    Pin(AppId),
+    Unpin(AppId),
+    /// Move a pin to another place among the pins.
+    MovePin {
+        from: usize,
+        to: usize,
+    },
+    /// Show a menu at the pointer, and do what the chosen item says.
+    Menu(Vec<MenuItem>),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MenuItem {
+    pub label: String,
+    pub action: Action,
 }
 
 /// A slide in from the edge the component is placed against, played once when it appears.

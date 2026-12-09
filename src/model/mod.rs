@@ -29,5 +29,5 @@ pub use resources::{Disk, KeyboardLayout, Memory, Throughput};
 pub use shortcut::Shortcut;
 pub use state::State;
 pub use system::{Mode, Monitor, PixelRect, PowerSource, Rgb, Theme, WindowId, WindowInfo};
-pub use tasks::Task;
+pub use tasks::{AppId, Pin, Task};
 pub use time::LocalTime;

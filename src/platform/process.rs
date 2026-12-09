@@ -32,3 +32,25 @@ pub fn exe_name(pid: u32) -> Option<String> {
     let path = exe_path(pid)?;
     Some(Path::new(&path).file_stem()?.to_string_lossy().into_owned())
 }
+
+/// Starts a program, the way a double click in Explorer would.
+pub fn launch(path: &str) {
+    use windows::Win32::UI::Shell::ShellExecuteW;
+    use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    use windows::core::{HSTRING, w};
+
+    let result = unsafe {
+        ShellExecuteW(
+            None,
+            w!("open"),
+            &HSTRING::from(path),
+            None,
+            None,
+            SW_SHOWNORMAL,
+        )
+    };
+    // Values above 32 mean success.
+    if result.0 as isize <= 32 {
+        log::warn!("launching {path}: error {}", result.0 as isize);
+    }
+}

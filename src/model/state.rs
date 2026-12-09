@@ -1,4 +1,6 @@
-use super::{Event, LocalTime, Notification, Task, WindowId};
+use std::collections::HashSet;
+
+use super::{Event, LocalTime, Notification, Pin, Task, WindowId};
 
 /// Everything known about the system, built from events. Components render from it, so a
 /// component created later (e.g. after a config reload) sees the current values right away.
@@ -10,8 +12,12 @@ pub struct State {
     pub notifications: Option<Vec<Notification>>,
     /// The windows a task list shows.
     pub tasks: Vec<Task>,
+    /// The applications pinned to the bar, in their order.
+    pub pins: Vec<Pin>,
     /// The window that has the focus, if any.
     pub focused: Option<WindowId>,
+    /// The windows that flashed to ask for attention and have not had the focus since.
+    pub attention: HashSet<WindowId>,
 }
 
 impl State {
@@ -19,13 +25,29 @@ impl State {
         match event {
             Event::Tick(time) => self.time = Some(*time),
             Event::Tasks(tasks) => self.tasks = tasks.clone(),
-            Event::WindowFocused(window) => self.focused = Some(window.id),
+            Event::Pins(pins) => self.pins = pins.clone(),
+            Event::WindowFocused(window) => {
+                self.focused = Some(window.id);
+                self.attention.remove(&window.id);
+            }
+            Event::WindowFlash(id) => {
+                // Windows also reports a flash for the focused window, which needs no attention.
+                if self.focused != Some(*id) {
+                    self.attention.insert(*id);
+                }
+            }
             // The focus goes elsewhere, but Windows reports no new focused window when it
             // is the desktop.
-            Event::WindowMinimized(id) | Event::WindowDestroyed(id) => {
+            Event::WindowMinimized(id) => {
                 if self.focused == Some(*id) {
                     self.focused = None;
                 }
+            }
+            Event::WindowDestroyed(id) => {
+                if self.focused == Some(*id) {
+                    self.focused = None;
+                }
+                self.attention.remove(id);
             }
             Event::Notifications(all) => self.notifications = Some(all.clone()),
             Event::Notification(notification) => {
@@ -66,7 +88,6 @@ impl State {
             | Event::WindowTitleChanged(..)
             | Event::WindowCloaked(_)
             | Event::WindowUncloaked(_)
-            | Event::WindowFlash(_)
             | Event::KeyDown(_)
             | Event::KeyUp(_)
             | Event::Modifiers(_)

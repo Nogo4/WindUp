@@ -64,6 +64,16 @@ mod tests {
     use super::*;
     use crate::config::ClockConfig;
 
+    /// Checks the config on this machine: run by hand with `--ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn loads_the_user_config() {
+        let path = crate::config::default_path().unwrap();
+        let loaded = load(&path).unwrap().expect("no config");
+        assert!(loaded.errors.is_empty(), "{:#?}", loaded.errors);
+        println!("{:#?}", loaded.config.bar);
+    }
+
     #[test]
     fn empty_file_has_no_component() {
         assert_eq!(parse("").config, Config::default());

@@ -1,11 +1,24 @@
+//! The `[bar]` section: a strip along one edge of the screen, made of modules placed in three
+//! slots. The bar sets the look shared by every module (colors, font, radius, padding); each
+//! module's own section can override any of it.
+
 use serde::Deserialize;
 
 use super::Edge;
-use super::clock::AnimationConfig;
-use super::validate::{hex_color, non_negative, positive};
+use super::clock::{AnimationConfig, FontConfig};
+use super::validate::{
+    hex_color, non_negative, optional_font_weight, optional_hex_color, optional_non_negative,
+    optional_positive, positive,
+};
 use crate::render::Color;
 
-/// The `[bar]` section: a strip along one edge of the screen.
+/// What can be placed in the bar's `left`, `center` and `right` lists.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ModuleKind {
+    Tasks,
+}
+
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct BarConfig {
@@ -19,21 +32,26 @@ pub struct BarConfig {
     pub radius: f32,
     #[serde(deserialize_with = "hex_color")]
     pub background: Color,
-    /// The side of a program icon.
-    #[serde(deserialize_with = "positive")]
-    pub icon_size: f32,
-    /// Around each icon, inside its button.
+    /// 0 draws no border.
     #[serde(deserialize_with = "non_negative")]
-    pub button_padding: f32,
-    /// Between two buttons.
+    pub border_width: f32,
+    #[serde(deserialize_with = "hex_color")]
+    pub border_color: Color,
+    /// Between the bar's edges and its modules, on every side.
     #[serde(deserialize_with = "non_negative")]
-    pub gap: f32,
-    /// Behind the button of the window that has the focus.
+    pub padding: f32,
+    /// Between two modules of the same slot.
+    #[serde(deserialize_with = "non_negative")]
+    pub spacing: f32,
+    /// The text and indicator color of every module.
     #[serde(deserialize_with = "hex_color")]
-    pub active: Color,
-    /// Behind the button under the pointer.
-    #[serde(deserialize_with = "hex_color")]
-    pub hover: Color,
+    pub foreground: Color,
+    /// The font of every module.
+    pub font: FontConfig,
+    pub left: Vec<ModuleKind>,
+    pub center: Vec<ModuleKind>,
+    pub right: Vec<ModuleKind>,
+    pub tasks: TasksConfig,
     pub animation: AnimationConfig,
 }
 
@@ -41,17 +59,201 @@ impl Default for BarConfig {
     fn default() -> Self {
         Self {
             edge: Edge::Bottom,
-            height: 44.0,
+            height: 48.0,
             margin: 0.0,
             radius: 0.0,
             background: Color::rgba(0x1e, 0x1e, 0x2e, 0.85),
-            icon_size: 24.0,
-            button_padding: 8.0,
-            gap: 4.0,
-            active: Color::rgba(0xff, 0xff, 0xff, 0.18),
-            hover: Color::rgba(0xff, 0xff, 0xff, 0.08),
+            border_width: 0.0,
+            border_color: Color::rgba(0xff, 0xff, 0xff, 0.1),
+            padding: 4.0,
+            spacing: 6.0,
+            foreground: Color::rgba(0xcd, 0xd6, 0xf4, 1.0),
+            font: FontConfig {
+                family: "Segoe UI".into(),
+                size: 13.0,
+                weight: 400,
+            },
+            left: Vec::new(),
+            center: vec![ModuleKind::Tasks],
+            right: Vec::new(),
+            tasks: TasksConfig::default(),
             animation: AnimationConfig::default(),
         }
+    }
+}
+
+/// A font where each key left out is the bar's.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct FontOverride {
+    pub family: Option<String>,
+    #[serde(deserialize_with = "optional_positive")]
+    pub size: Option<f32>,
+    #[serde(deserialize_with = "optional_font_weight")]
+    pub weight: Option<u16>,
+}
+
+/// The look every module shares. Each key left out is the bar's (`radius`, `padding`) or
+/// none at all (`background`: the module draws no background of its own).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct StyleOverride {
+    pub background: Option<Color>,
+    pub foreground: Option<Color>,
+    pub radius: Option<f32>,
+    pub padding: Option<f32>,
+    pub font: FontOverride,
+}
+
+/// Declares a module's section: the style keys every module accepts, then its own keys with
+/// their default value. Written once here so that all modules accept the same style keys.
+macro_rules! module_config {
+    (
+        $(#[$meta:meta])*
+        $name:ident {
+            $(
+                $(#[$field_meta:meta])*
+                $field:ident: $ty:ty = $default:expr,
+            )*
+        }
+    ) => {
+        $(#[$meta])*
+        #[derive(Debug, Clone, PartialEq, Deserialize)]
+        #[serde(default, deny_unknown_fields)]
+        pub struct $name {
+            /// Behind the whole module. Left out: none.
+            #[serde(deserialize_with = "optional_hex_color")]
+            pub background: Option<Color>,
+            #[serde(deserialize_with = "optional_hex_color")]
+            pub foreground: Option<Color>,
+            #[serde(deserialize_with = "optional_non_negative")]
+            pub radius: Option<f32>,
+            /// Between the module's background and its content, left and right.
+            #[serde(deserialize_with = "optional_non_negative")]
+            pub padding: Option<f32>,
+            pub font: FontOverride,
+            $(
+                $(#[$field_meta])*
+                pub $field: $ty,
+            )*
+        }
+
+        impl Default for $name {
+            fn default() -> Self {
+                Self {
+                    background: None,
+                    foreground: None,
+                    radius: None,
+                    padding: None,
+                    font: FontOverride::default(),
+                    $($field: $default,)*
+                }
+            }
+        }
+
+        impl $name {
+            pub fn style(&self) -> StyleOverride {
+                StyleOverride {
+                    background: self.background,
+                    foreground: self.foreground,
+                    radius: self.radius,
+                    padding: self.padding,
+                    font: self.font.clone(),
+                }
+            }
+        }
+    };
+}
+
+/// How the buttons of running applications are marked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Indicator {
+    /// A short line under the icon, longer for the window that has the focus (as Windows does).
+    Line,
+    Dot,
+    None,
+}
+
+/// What an application with several windows open looks like.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum MultiWindow {
+    /// One button for all its windows.
+    Stack,
+    /// One button per window, side by side: a click opens that exact window.
+    Chain,
+}
+
+/// What a click on a stack of several windows does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum StackClick {
+    /// Brings its windows forward one after the other.
+    Cycle,
+    /// Lists its windows to pick one.
+    List,
+}
+
+/// The words of the right-click menu.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct MenuLabels {
+    pub pin: String,
+    pub unpin: String,
+    pub new_window: String,
+    pub close: String,
+    pub close_all: String,
+}
+
+impl Default for MenuLabels {
+    fn default() -> Self {
+        Self {
+            pin: "Pin to the bar".into(),
+            unpin: "Unpin from the bar".into(),
+            new_window: "New window".into(),
+            close: "Close window".into(),
+            close_all: "Close all windows".into(),
+        }
+    }
+}
+
+module_config! {
+    /// `[bar.tasks]`: the pinned applications and the open windows.
+    TasksConfig {
+        /// Show the pinned applications, even when they do not run.
+        pinned: bool = true,
+        multi_window: MultiWindow = MultiWindow::Stack,
+        stack_click: StackClick = StackClick::Cycle,
+        /// The side of a program icon.
+        #[serde(deserialize_with = "positive")]
+        icon_size: f32 = 24.0,
+        /// Around each icon, inside its button.
+        #[serde(deserialize_with = "non_negative")]
+        button_padding: f32 = 8.0,
+        /// Between two buttons.
+        #[serde(deserialize_with = "non_negative")]
+        gap: f32 = 4.0,
+        #[serde(deserialize_with = "non_negative")]
+        button_radius: f32 = 6.0,
+        /// Behind the button of the window that has the focus.
+        #[serde(deserialize_with = "hex_color")]
+        active: Color = Color::rgba(0xff, 0xff, 0xff, 0.14),
+        /// Behind the button under the pointer.
+        #[serde(deserialize_with = "hex_color")]
+        hover: Color = Color::rgba(0xff, 0xff, 0xff, 0.08),
+        /// Behind the button of a window asking for attention, until it gets the focus.
+        #[serde(deserialize_with = "hex_color")]
+        attention: Color = Color::rgba(0xf3, 0x8b, 0xa8, 0.45),
+        indicator: Indicator = Indicator::Line,
+        /// Left out: the foreground, faded for windows that do not have the focus.
+        #[serde(deserialize_with = "optional_hex_color")]
+        indicator_color: Option<Color> = None,
+        /// The window title next to the icon.
+        titles: bool = false,
+        /// The widest a title gets before it is cut.
+        #[serde(deserialize_with = "positive")]
+        title_width: f32 = 140.0,
+        labels: MenuLabels = MenuLabels::default(),
     }
 }
 
@@ -72,7 +274,7 @@ mod tests {
     }
 
     #[test]
-    fn reads_every_key() {
+    fn reads_the_bar_keys() {
         let b = bar(r##"
             [bar]
             edge = "top"
@@ -80,14 +282,46 @@ mod tests {
             margin = 8
             radius = 12
             background = "#000000"
-            icon_size = 20
-            button_padding = 6
-            gap = 2
-            active = "#ffffff40"
+            border_width = 1
+            left = ["tasks"]
+            center = []
             "##);
         assert_eq!(b.edge, Edge::Top);
         assert_eq!((b.height, b.margin, b.radius), (36.0, 8.0, 12.0));
         assert_eq!(b.background, Color::rgba(0, 0, 0, 1.0));
+        assert_eq!(b.border_width, 1.0);
+        assert_eq!(b.left, [ModuleKind::Tasks]);
+        assert!(b.center.is_empty());
+    }
+
+    #[test]
+    fn reads_the_tasks_keys() {
+        let b = bar(r##"
+            [bar.tasks]
+            background = "#ff0000"
+            radius = 4
+            pinned = false
+            multi_window = "chain"
+            stack_click = "list"
+            indicator = "dot"
+
+            [bar.tasks.font]
+            size = 11
+
+            [bar.tasks.labels]
+            pin = "Épingler"
+            "##);
+        let tasks = &b.tasks;
+        let style = tasks.style();
+        assert_eq!(style.background, Some(Color::rgba(0xff, 0, 0, 1.0)));
+        assert_eq!((style.radius, style.padding), (Some(4.0), None));
+        assert_eq!((style.font.size, style.font.family), (Some(11.0), None));
+        assert!(!tasks.pinned);
+        assert_eq!(tasks.multi_window, MultiWindow::Chain);
+        assert_eq!(tasks.stack_click, StackClick::List);
+        assert_eq!(tasks.indicator, Indicator::Dot);
+        assert_eq!(tasks.labels.pin, "Épingler");
+        assert_eq!(tasks.labels.unpin, MenuLabels::default().unpin);
     }
 
     #[test]
@@ -96,6 +330,9 @@ mod tests {
             "[bar]\nheight = 0",
             "[bar]\nedge = \"left\"",
             "[bar]\nmargin = -2",
+            "[bar]\nright = [\"clock\"]",
+            "[bar.tasks]\nradius = -1",
+            "[bar.tasks]\nmulti_window = \"pile\"",
         ] {
             let loaded = parse(text);
             assert_eq!(loaded.errors.len(), 1, "{text}");

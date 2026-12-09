@@ -1,0 +1,368 @@
+//! The bar: a strip along one edge of the screen holding modules in three slots (left, center,
+//! right). Each module is a `Widget` of its own, drawn in the area the bar gives it.
+
+mod style;
+mod tasks;
+
+use std::collections::HashSet;
+use std::time::Duration;
+
+use super::{Component, Entrance, Response, Widget};
+use crate::config::{BarConfig, Edge, Length, ModuleKind, Position};
+use crate::model::{State, Topic};
+use crate::render::*;
+use style::Style;
+
+/// Index of each slot in `Bar::slots`.
+const LEFT: usize = 0;
+const CENTER: usize = 1;
+const RIGHT: usize = 2;
+
+pub struct Bar {
+    radius: f32,
+    background: Color,
+    border_width: f32,
+    border_color: Color,
+    padding: f32,
+    spacing: f32,
+    size: Size,
+    slots: [Vec<Box<dyn Widget>>; 3],
+    /// What any of the modules subscribes to.
+    topics: &'static [Topic],
+    /// The module under the pointer, as (slot, index), so it hears when the pointer leaves it.
+    hovered: Option<(usize, usize)>,
+}
+
+impl Bar {
+    /// `screen` is the monitor the bar spans, in DIPs.
+    pub fn component(config: BarConfig, screen: Rect) -> Component {
+        let size = Size {
+            width: (screen.width - 2.0 * config.margin).max(0.0),
+            height: config.height,
+        };
+        let mut slots: [Vec<Box<dyn Widget>>; 3] = Default::default();
+        for (slot, kinds) in [
+            (LEFT, &config.left),
+            (CENTER, &config.center),
+            (RIGHT, &config.right),
+        ] {
+            for &kind in kinds {
+                slots[slot].push(module(kind, &config));
+            }
+        }
+        let topics: HashSet<Topic> = slots
+            .iter()
+            .flatten()
+            .flat_map(|module| module.subscriptions())
+            .copied()
+            .collect();
+        let bar = Self {
+            radius: config.radius,
+            background: config.background,
+            border_width: config.border_width,
+            border_color: config.border_color,
+            padding: config.padding,
+            spacing: config.spacing,
+            size,
+            slots,
+            // Built once per bar, which lives as long as WindUp: leaking it is how the bar
+            // gets the `'static` list every widget hands out.
+            topics: Box::leak(topics.into_iter().collect()),
+            hovered: None,
+        };
+        Component {
+            name: "bar".into(),
+            position: match config.edge {
+                Edge::Top => Position::TopCenter,
+                Edge::Bottom => Position::BottomCenter,
+            },
+            margin: config.margin,
+            width: Length::Fixed(size.width),
+            height: Length::Fixed(size.height),
+            entrance: Some(Entrance {
+                duration: Duration::from_millis(config.animation.duration),
+                easing: config.animation.easing,
+            }),
+            widget: Box::new(bar),
+        }
+    }
+
+    /// Where each module draws, as (slot, index, area). Left modules start at the left edge,
+    /// right ones end at the right edge, center ones are centered on the bar.
+    fn layout(&self, area: Rect) -> Vec<(usize, usize, Rect)> {
+        let inner = Rect {
+            x: area.x + self.padding,
+            y: area.y + self.padding,
+            width: (area.width - 2.0 * self.padding).max(0.0),
+            height: (area.height - 2.0 * self.padding).max(0.0),
+        };
+        // A module with nothing to show (no battery...) takes no room, not even its spacing.
+        let widths = |slot: usize| -> Vec<(usize, f32)> {
+            self.slots[slot]
+                .iter()
+                .map(|module| module.natural_size().width)
+                .enumerate()
+                .filter(|&(_, width)| width > 0.0)
+                .collect()
+        };
+        let total = |widths: &[(usize, f32)]| -> f32 {
+            widths.iter().map(|(_, w)| w).sum::<f32>()
+                + (widths.len() as f32 - 1.0).max(0.0) * self.spacing
+        };
+        let mut placed = Vec::new();
+        let mut row = |slot: usize, start: f32, widths: &[(usize, f32)]| {
+            let mut x = start;
+            for &(index, width) in widths {
+                let rect = Rect {
+                    x: x.round(),
+                    y: inner.y,
+                    width,
+                    height: inner.height,
+                };
+                placed.push((slot, index, rect));
+                x += width + self.spacing;
+            }
+        };
+        let left = widths(LEFT);
+        row(LEFT, inner.x, &left);
+        let center = widths(CENTER);
+        row(
+            CENTER,
+            inner.x + (inner.width - total(&center)) / 2.0,
+            &center,
+        );
+        let right = widths(RIGHT);
+        row(RIGHT, inner.x + inner.width - total(&right), &right);
+        placed
+    }
+
+    fn module_mut(&mut self, (slot, index): (usize, usize)) -> &mut dyn Widget {
+        &mut *self.slots[slot][index]
+    }
+}
+
+fn module(kind: ModuleKind, config: &BarConfig) -> Box<dyn Widget> {
+    match kind {
+        ModuleKind::Tasks => Box::new(tasks::Tasks::new(
+            &config.tasks,
+            Style::resolve(config, &config.tasks.style()),
+        )),
+    }
+}
+
+impl Widget for Bar {
+    fn subscriptions(&self) -> &'static [Topic] {
+        self.topics
+    }
+
+    fn natural_size(&self) -> Size {
+        self.size
+    }
+
+    fn update(&mut self, state: &State) -> bool {
+        // Every module must see the new state, even after one of them changed.
+        let mut changed = false;
+        for module in self.slots.iter_mut().flatten() {
+            changed |= module.update(state);
+        }
+        changed
+    }
+
+    fn render(&self, area: Rect) -> Scene {
+        let mut scene = Scene::new().rounded_rect(area, self.radius, self.background);
+        if self.border_width > 0.0 {
+            scene =
+                scene.rounded_rect_outline(area, self.radius, self.border_color, self.border_width);
+        }
+        for (slot, index, rect) in self.layout(area) {
+            for command in self.slots[slot][index].render(rect).into_commands() {
+                scene = scene.command(command);
+            }
+        }
+        scene
+    }
+
+    fn interactive(&self) -> bool {
+        self.slots
+            .iter()
+            .flatten()
+            .any(|module| module.interactive())
+    }
+
+    fn pointer(&mut self, input: PointerInput, area: Rect) -> Response {
+        let layout = self.layout(area);
+        let under = match input.kind {
+            PointerKind::Leave => None,
+            _ => layout
+                .iter()
+                .find(|(.., rect)| rect.contains(input.x, input.y))
+                .map(|&(slot, index, rect)| ((slot, index), rect)),
+        };
+        let mut response = Response::default();
+        // The module the pointer just left hears it, to drop its hover.
+        if let Some(left) = self.hovered
+            && Some(left) != under.map(|(key, _)| key)
+            && let Some(&(.., rect)) = layout.iter().find(|(s, i, _)| (*s, *i) == left)
+        {
+            let leave = PointerInput {
+                kind: PointerKind::Leave,
+                ..input
+            };
+            response.redraw |= self.module_mut(left).pointer(leave, rect).redraw;
+        }
+        self.hovered = under.map(|(key, _)| key);
+        if let Some((key, rect)) = under {
+            let inner = self.module_mut(key).pointer(input, rect);
+            response.redraw |= inner.redraw;
+            response.action = inner.action;
+        }
+        response
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::components::Action;
+    use crate::model::{AppId, MouseButton, Task, WindowId};
+
+    const SCREEN: Rect = Rect {
+        x: 0.0,
+        y: 0.0,
+        width: 1920.0,
+        height: 1080.0,
+    };
+
+    fn bar(config: BarConfig) -> Component {
+        Bar::component(config, SCREEN)
+    }
+
+    /// A module of a fixed width that shows nothing.
+    struct Fixed(f32);
+
+    impl Widget for Fixed {
+        fn subscriptions(&self) -> &'static [Topic] {
+            &[]
+        }
+        fn natural_size(&self) -> Size {
+            Size {
+                width: self.0,
+                height: 0.0,
+            }
+        }
+        fn update(&mut self, _: &State) -> bool {
+            false
+        }
+        fn render(&self, _: Rect) -> Scene {
+            Scene::new()
+        }
+    }
+
+    fn with_tasks(ids: &[isize]) -> State {
+        State {
+            tasks: ids
+                .iter()
+                .map(|&id| Task {
+                    window: WindowId(id),
+                    title: String::new(),
+                    app: AppId::default(),
+                    icon: None,
+                })
+                .collect(),
+            ..State::default()
+        }
+    }
+
+    #[test]
+    fn flush_bar_spans_the_bottom_edge() {
+        let bounds = bar(BarConfig::default()).bounds(SCREEN);
+        assert_eq!(
+            (bounds.x, bounds.y, bounds.width, bounds.height),
+            (0.0, 1080.0 - 48.0, 1920.0, 48.0)
+        );
+    }
+
+    #[test]
+    fn margin_makes_it_float() {
+        let config = BarConfig {
+            edge: Edge::Top,
+            margin: 10.0,
+            ..BarConfig::default()
+        };
+        let bounds = bar(config).bounds(SCREEN);
+        assert_eq!((bounds.x, bounds.y, bounds.width), (10.0, 0.0, 1900.0));
+        // The margin on the edge side belongs to the layer.
+        assert_eq!(bounds.height, 58.0);
+    }
+
+    #[test]
+    fn subscribes_to_what_its_modules_need() {
+        let topics = bar(BarConfig::default()).subscriptions();
+        for topic in [Topic::Tasks, Topic::Windows] {
+            assert!(topics.contains(&topic), "{topic:?}");
+        }
+        let empty = BarConfig {
+            center: Vec::new(),
+            ..BarConfig::default()
+        };
+        assert!(bar(empty).subscriptions().is_empty());
+    }
+
+    #[test]
+    fn slots_are_placed_left_center_and_right() {
+        let fixed = |width: f32| -> Box<dyn Widget> { Box::new(Fixed(width)) };
+        let bar = Bar {
+            radius: 0.0,
+            background: Color::rgba(0, 0, 0, 1.0),
+            border_width: 0.0,
+            border_color: Color::rgba(0, 0, 0, 1.0),
+            padding: 4.0,
+            spacing: 6.0,
+            size: Size::default(),
+            // A module with nothing to show (width 0) takes no room, not even its spacing.
+            slots: [
+                vec![fixed(50.0), fixed(0.0)],
+                vec![fixed(100.0)],
+                vec![fixed(30.0), fixed(0.0), fixed(20.0)],
+            ],
+            topics: &[],
+            hovered: None,
+        };
+        let area = Rect {
+            x: 0.0,
+            y: 0.0,
+            width: 1000.0,
+            height: 48.0,
+        };
+        let placed: Vec<(usize, usize, f32)> = bar
+            .layout(area)
+            .iter()
+            .map(|&(slot, index, rect)| (slot, index, rect.x))
+            .collect();
+        assert_eq!(
+            placed,
+            [
+                (LEFT, 0, 4.0),
+                (CENTER, 0, 450.0),
+                (RIGHT, 0, 1000.0 - 4.0 - 20.0 - 6.0 - 30.0),
+                (RIGHT, 2, 1000.0 - 4.0 - 20.0),
+            ]
+        );
+    }
+
+    #[test]
+    fn clicks_reach_the_module_under_the_pointer() {
+        let mut bar = bar(BarConfig::default());
+        bar.update(&with_tasks(&[1]));
+        // One 40 wide button, centered: the tasks module is 52 wide with its padding.
+        let x: f32 = (1920.0 - 52.0) / 2.0 + 6.0 + 20.0;
+        let at = |kind| PointerInput {
+            kind,
+            x: x.round(),
+            y: 24.0,
+        };
+        bar.pointer(at(PointerKind::Press(MouseButton::Left)));
+        let response = bar.pointer(at(PointerKind::Release(MouseButton::Left)));
+        assert_eq!(response.action, Some(Action::Focus(WindowId(1))));
+    }
+}

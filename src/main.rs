@@ -48,7 +48,8 @@ fn main() -> anyhow::Result<()> {
     let images = ImageStore::default();
     let mut app = App::new(Box::new(DCompBackend::new(scale, images.clone())?));
     if let Some(bar) = config.bar {
-        app.mount(Bar::component(bar, screen), screen)?;
+        let bar = Bar::component(bar, screen);
+        app.mount(bar, screen)?;
     }
     if let Some(clock) = config.clock {
         let clock = Clock::component(clock, app.backend())?;
@@ -78,7 +79,9 @@ fn main() -> anyhow::Result<()> {
     for shortcut in &disabled_shortcuts {
         log::info!("shortcut disabled: {shortcut}");
     }
-    let sources = Sources::start(&topics, disabled_shortcuts, images)?;
+    // The pins are kept next to the config: they are the user's, like the config.
+    let pins = path.with_file_name("pins.toml");
+    let sources = Sources::start(&topics, disabled_shortcuts, images, pins)?;
 
     log::info!("WindUp started, Ctrl+C to quit");
     message_loop::run(|msg| {
@@ -107,12 +110,34 @@ fn main() -> anyhow::Result<()> {
             app.handle(event);
         });
         for action in app.pointer_input() {
-            match action {
-                Action::Focus(window) => platform::window::focus(window),
-                Action::Minimize(window) => platform::window::minimize(window),
-            }
+            perform(action, &sources);
         }
     })?;
     log::info!("WindUp stopped");
     Ok(())
+}
+
+/// Carries out what a component asked for.
+fn perform(action: Action, sources: &Sources) {
+    use platform::window;
+    use sources::TasksCommand;
+
+    match action {
+        Action::Focus(id) => window::focus(id),
+        Action::Minimize(id) => window::minimize(id),
+        Action::Close(id) => window::close(id),
+        Action::CloseAll(ids) => ids.into_iter().for_each(window::close),
+        Action::Launch(target) => platform::process::launch(&target),
+        Action::Pin(app) => sources.tasks(TasksCommand::Pin(app)),
+        Action::Unpin(app) => sources.tasks(TasksCommand::Unpin(app)),
+        Action::MovePin { from, to } => sources.tasks(TasksCommand::Move { from, to }),
+        Action::Menu(items) => {
+            let labels: Vec<String> = items.iter().map(|item| item.label.clone()).collect();
+            let chosen = platform::menu::show(&labels);
+            sources.rewake();
+            if let Some(item) = chosen.and_then(|i| items.into_iter().nth(i)) {
+                perform(item.action, sources);
+            }
+        }
+    }
 }

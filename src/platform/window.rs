@@ -2,7 +2,7 @@
 
 use std::ffi::c_void;
 
-use windows::Win32::Foundation::{HWND, LPARAM, RECT};
+use windows::Win32::Foundation::{HWND, LPARAM, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{
     DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute,
 };
@@ -162,4 +162,41 @@ pub fn minimize(id: WindowId) {
     if !unsafe { ShowWindowAsync(hwnd(id), SW_MINIMIZE) }.as_bool() {
         log::warn!("ShowWindowAsync({id:?}) failed");
     }
+}
+
+/// The AppUserModelID the window was given, which Windows groups taskbar buttons by. Most
+/// programs leave it unset: Windows then groups by executable.
+pub fn aumid(id: WindowId) -> Option<String> {
+    use windows::Win32::UI::Shell::PropertiesSystem::{
+        IPropertyStore, SHGetPropertyStoreForWindow,
+    };
+
+    let store: IPropertyStore = unsafe { SHGetPropertyStoreForWindow(hwnd(id)) }.ok()?;
+    let value = unsafe { store.GetValue(&APP_USER_MODEL_ID) }.ok()?;
+    let text = value.to_string();
+    (!text.is_empty()).then_some(text)
+}
+
+/// `PKEY_AppUserModel_ID`, from a feature of the `windows` crate not worth pulling in for it.
+pub const APP_USER_MODEL_ID: windows::Win32::Foundation::PROPERTYKEY =
+    windows::Win32::Foundation::PROPERTYKEY {
+        fmtid: windows::core::GUID::from_u128(0x9f4c2855_9f79_4b39_a8d0_e1d42de1d5f3),
+        pid: 5,
+    };
+
+/// Asks the window to close, as its close button would: it can still ask to save first.
+pub fn close(id: WindowId) {
+    use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_CLOSE};
+
+    if let Err(e) = unsafe { PostMessageW(Some(hwnd(id)), WM_CLOSE, WPARAM(0), LPARAM(0)) } {
+        log::warn!("closing {id:?}: {e}");
+    }
+}
+
+pub fn process_id_of(id: WindowId) -> u32 {
+    process_id(hwnd(id))
+}
+
+pub fn foreground_id() -> Option<WindowId> {
+    foreground().map(id)
 }

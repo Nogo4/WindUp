@@ -18,11 +18,13 @@ mod winevent;
 mod winrt;
 
 use std::collections::HashSet;
+use std::path::PathBuf;
 
 use windows::Win32::UI::WindowsAndMessaging::MSG;
 
 pub use crate::model::ImageStore;
 use crate::model::{Event, Shortcut, Topic};
+pub use tasks::Command as TasksCommand;
 
 /// The sources running for the current set of subscribed topics.
 pub struct Sources {
@@ -39,16 +41,18 @@ pub struct Sources {
     _bluetooth: Option<bluetooth::Bluetooth>,
     _apps: Option<apps::Apps>,
     _notifications: Option<notifications::Notifications>,
-    _tasks: Option<tasks::Tasks>,
+    tasks: Option<tasks::Tasks>,
     images: ImageStore,
 }
 
 impl Sources {
     /// `disabled_shortcuts` are swallowed: unlike the topics, they change what the user can do.
+    /// `pins` is the file the pinned applications are kept in.
     pub fn start(
         topics: &HashSet<Topic>,
         disabled_shortcuts: Vec<Shortcut>,
         images: ImageStore,
+        pins: PathBuf,
     ) -> anyhow::Result<Self> {
         queue::init();
         let timer = if topics.contains(&Topic::Time) {
@@ -121,7 +125,7 @@ impl Sources {
             None
         };
         let tasks = if topics.contains(&Topic::Tasks) {
-            Some(tasks::Tasks::start(images.clone())?)
+            Some(tasks::Tasks::start(images.clone(), pins)?)
         } else {
             None
         };
@@ -139,9 +143,21 @@ impl Sources {
             _bluetooth: bluetooth,
             _apps: apps,
             _notifications: notifications,
-            _tasks: tasks,
+            tasks,
             images,
         })
+    }
+
+    /// To call after a modal loop (a menu) ran on the loop thread: see `queue::rewake`.
+    pub fn rewake(&self) {
+        queue::rewake();
+    }
+
+    /// Asks the tasks source to change the pins. Does nothing when it does not run.
+    pub fn tasks(&self, command: TasksCommand) {
+        if let Some(tasks) = &self.tasks {
+            tasks.send(command);
+        }
     }
 
     /// Where the images that events refer to by id can be fetched.

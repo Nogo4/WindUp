@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use super::{
     App, AudioDevice, AudioSession, BluetoothDevice, BluetoothDeviceId, Connection, Disk, Key,
     KeyboardLayout, LocalTime, LockKeys, MediaSession, MediaSessionId, Memory, Modifiers, Monitor,
-    MouseButton, Notification, NotificationId, PixelRect, Point, PowerSource, RadioState, Rgb,
+    MouseButton, Notification, NotificationId, Pin, PixelRect, Point, PowerSource, RadioState, Rgb,
     Task, Theme, Throughput, Volume, WifiConnection, WifiNetwork, WindowId, WindowInfo,
 };
 
@@ -132,6 +132,8 @@ pub enum Event {
     /// The windows a task list shows, in the order they were opened. Always the full list,
     /// sent when it changes.
     Tasks(Vec<Task>),
+    /// The applications pinned to the bar, in their order. Always the full list.
+    Pins(Vec<Pin>),
 
     /// The notifications in the notification center when WindUp starts, newest first.
     Notifications(Vec<Notification>),
@@ -173,7 +175,7 @@ impl Event {
             | Event::BluetoothDevice(_)
             | Event::BluetoothDeviceRemoved(_) => Topic::Bluetooth,
             Event::Apps(_) => Topic::Apps,
-            Event::Tasks(_) => Topic::Tasks,
+            Event::Tasks(_) | Event::Pins(_) => Topic::Tasks,
             Event::Notifications(_) | Event::Notification(_) | Event::NotificationRemoved(_) => {
                 Topic::Notifications
             }

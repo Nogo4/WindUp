@@ -4,7 +4,9 @@ use std::sync::Once;
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::GetCurrentThreadId;
-use windows::Win32::UI::Input::KeyboardAndMouse::{TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    ReleaseCapture, SetCapture, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent,
+};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::w;
 
@@ -121,8 +123,16 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM)
             TRACKED.set(None);
             Some(PointerKind::Leave)
         }
-        WM_LBUTTONDOWN => Some(PointerKind::Press(MouseButton::Left)),
-        WM_LBUTTONUP => Some(PointerKind::Release(MouseButton::Left)),
+        // Captured while held, so that the release reaches us even off the layer: a drag ends
+        // where the pointer is.
+        WM_LBUTTONDOWN => {
+            unsafe { SetCapture(hwnd) };
+            Some(PointerKind::Press(MouseButton::Left))
+        }
+        WM_LBUTTONUP => {
+            let _ = unsafe { ReleaseCapture() };
+            Some(PointerKind::Release(MouseButton::Left))
+        }
         WM_RBUTTONDOWN => Some(PointerKind::Press(MouseButton::Right)),
         WM_RBUTTONUP => Some(PointerKind::Release(MouseButton::Right)),
         WM_MBUTTONDOWN => Some(PointerKind::Press(MouseButton::Middle)),
