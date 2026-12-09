@@ -8,6 +8,8 @@ pub struct Task {
     pub window: WindowId,
     pub title: String,
     pub app: AppId,
+    /// The name the shell gives the application ("Google Chrome"), or its program's.
+    pub app_name: String,
     /// The icon of the application the window belongs to.
     pub icon: Option<ImageId>,
 }
@@ -33,6 +35,36 @@ pub struct AppId {
 }
 
 impl AppId {
+    /// The application of a window, from what Windows tells about it. File Explorer windows
+    /// carry no AppUserModelID, but the shell pins Explorer under its own.
+    pub fn of_window(aumid: Option<String>, exe: Option<String>) -> Self {
+        let explorer = exe.as_deref().is_some_and(|exe| {
+            exe.to_ascii_lowercase()
+                .ends_with(r":\windows\explorer.exe")
+        });
+        let aumid = match aumid {
+            None if explorer => Some(EXPLORER.to_owned()),
+            aumid => aumid,
+        };
+        Self { aumid, exe }
+    }
+
+    /// Whether a window of this application goes on the button of `pin`. As `same_app`, and
+    /// also when the pin starts a launcher that runs the real program from its own folder:
+    /// Discord's shortcut starts `Discord\Update.exe`, whose windows belong to
+    /// `Discord\app-1.0.9272\Discord.exe`. Windows knows through an AppUserModelID the program
+    /// sets on its process, which cannot be read from outside.
+    pub fn belongs_to(&self, pin: &AppId) -> bool {
+        if self.aumid.is_some() && pin.aumid.is_some() {
+            return self.same_app(pin);
+        }
+        self.same_app(pin)
+            || matches!(
+                (&pin.exe, &self.exe),
+                (Some(launcher), Some(exe)) if launched_from(launcher, exe)
+            )
+    }
+
     /// Whether both stand for the same application. The AUMID decides when both have one:
     /// several applications can share an executable (Store apps share their frame host). The
     /// path decides otherwise. Windows compares both without regard to case.
@@ -59,6 +91,37 @@ impl AppId {
             (None, None) => None,
         }
     }
+}
+
+/// The AppUserModelID the shell gives File Explorer.
+const EXPLORER: &str = "Microsoft.Windows.Explorer";
+
+/// Whether `exe` is in the folder of `launcher`, or below it. Never for the folders many
+/// programs share (Windows, Program Files...), where it would join unrelated programs.
+fn launched_from(launcher: &str, exe: &str) -> bool {
+    const SHARED: [&str; 11] = [
+        "windows",
+        "system32",
+        "syswow64",
+        "program files",
+        "program files (x86)",
+        "programs",
+        "appdata",
+        "local",
+        "roaming",
+        "bin",
+        "windowsapps",
+    ];
+    let (launcher, exe) = (launcher.to_ascii_lowercase(), exe.to_ascii_lowercase());
+    let Some((folder, _)) = launcher.rsplit_once('\\') else {
+        return false;
+    };
+    let parts: Vec<&str> = folder.split('\\').collect();
+    // `C:\Tools` is too close to the root to belong to one program.
+    let shared = parts.len() < 3
+        || parts[1] == "windows"
+        || parts.last().is_some_and(|last| SHARED.contains(last));
+    !shared && exe.starts_with(&format!("{folder}\\"))
 }
 
 /// Store applications live in a protected folder, or run inside the frame host.
@@ -88,6 +151,41 @@ mod tests {
         assert!(!id(Some("A!App"), Some(host)).same_app(&id(Some("B!App"), Some(host))));
         // Nothing known: never the same.
         assert!(!AppId::default().same_app(&AppId::default()));
+    }
+
+    #[test]
+    fn windows_go_to_the_pin_of_their_launcher() {
+        let local = r"C:\Users\me\AppData\Local";
+        let discord = id(
+            Some("com.squirrel.Discord.Discord"),
+            Some(&format!(r"{local}\Discord\Update.exe")),
+        );
+        let window = id(
+            None,
+            Some(&format!(r"{local}\Discord\app-1.0.9272\Discord.exe")),
+        );
+        assert!(window.belongs_to(&discord));
+        // Shared folders join nothing.
+        let notepad = id(None, Some(r"C:\Windows\notepad.exe"));
+        assert!(!id(None, Some(r"C:\Windows\explorer.exe")).belongs_to(&notepad));
+        let tool = id(None, Some(r"C:\Program Files\tool.exe"));
+        assert!(!id(None, Some(r"C:\Program Files\Other\other.exe")).belongs_to(&tool));
+        let launcher = id(None, Some(&format!(r"{local}\launcher.exe")));
+        assert!(!window.belongs_to(&launcher));
+        // Two AppUserModelIDs decide alone.
+        let other = id(
+            Some("Other"),
+            Some(&format!(r"{local}\Discord\x\other.exe")),
+        );
+        assert!(!other.belongs_to(&discord));
+    }
+
+    #[test]
+    fn explorer_windows_get_the_explorer_id() {
+        let window = AppId::of_window(None, Some(r"C:\Windows\explorer.exe".into()));
+        assert!(window.belongs_to(&id(Some("Microsoft.Windows.Explorer"), None)));
+        let chrome = AppId::of_window(None, Some(r"C:\Chrome\chrome.exe".into()));
+        assert_eq!(chrome.aumid, None);
     }
 
     #[test]

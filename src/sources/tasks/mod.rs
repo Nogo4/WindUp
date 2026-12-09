@@ -88,6 +88,8 @@ struct Worker<'a> {
     /// One icon per application, however many windows and pins it has, keyed by what it was
     /// read from.
     icons: HashMap<String, Option<ImageId>>,
+    /// The same for names.
+    names: HashMap<String, Option<String>>,
     /// The windows in the order they were first seen.
     order: Vec<WindowId>,
     sent: Option<Vec<Task>>,
@@ -102,6 +104,7 @@ impl<'a> Worker<'a> {
             path,
             pins,
             icons: HashMap::new(),
+            names: HashMap::new(),
             order: Vec::new(),
             sent: None,
         }
@@ -185,22 +188,25 @@ impl<'a> Worker<'a> {
         let tasks: Vec<Task> = arrange(&mut self.order, &open)
             .into_iter()
             .map(|(id, title, ())| {
-                let app = AppId {
-                    aumid: window::aumid(id),
-                    exe: process::exe_path(window::process_id_of(id)),
+                let app = AppId::of_window(
+                    window::aumid(id),
+                    process::exe_path(window::process_id_of(id)),
+                );
+                // A pinned application has the pin's name and icon, so both look the same.
+                let pin = self.pins.iter().find(|pin| app.belongs_to(&pin.app()));
+                let (target, name) = match pin {
+                    Some(pin) => (Some(pin.launch.clone()), Some(pin.name.clone())),
+                    None => (app.launch_target(), None),
                 };
-                // A pinned application has the pin's icon, so both look the same.
-                let target = self
-                    .pins
-                    .iter()
-                    .find(|pin| pin.app().same_app(&app))
-                    .map(|pin| pin.launch.clone())
-                    .or_else(|| app.launch_target());
-                let icon = target.and_then(|target| self.icon(&target));
+                let icon = target.as_deref().and_then(|target| self.icon(target));
+                let app_name = name
+                    .or_else(|| target.as_deref().and_then(|target| self.name(target)))
+                    .unwrap_or_else(|| title.clone());
                 Task {
                     window: id,
                     title,
                     app,
+                    app_name,
                     icon,
                 }
             })
@@ -217,6 +223,22 @@ impl<'a> Worker<'a> {
             .icons
             .entry(target.to_ascii_lowercase())
             .or_insert_with(|| shell::icon(encoder, images, target))
+    }
+
+    /// The shell's name for a program: its description ("Google Chrome"), not its file name.
+    fn name(&mut self, target: &str) -> Option<String> {
+        self.names
+            .entry(target.to_ascii_lowercase())
+            .or_insert_with(|| shell::name(target).map(|name| strip_exe(&name)))
+            .clone()
+    }
+}
+
+/// The shell shows `chrome.exe` for programs without a description, when extensions are shown.
+fn strip_exe(name: &str) -> String {
+    match name.len().checked_sub(4) {
+        Some(end) if name[end..].eq_ignore_ascii_case(".exe") => name[..end].to_owned(),
+        _ => name.to_owned(),
     }
 }
 
@@ -299,14 +321,18 @@ mod tests {
                 continue;
             }
             let id = window::id(hwnd);
-            let app = AppId {
-                aumid: window::aumid(id),
-                exe: process::exe_path(window::process_id_of(id)),
-            };
-            let pin = pins.iter().find(|pin| pin.app().same_app(&app));
-            println!("{:?}
+            let app = AppId::of_window(
+                window::aumid(id),
+                process::exe_path(window::process_id_of(id)),
+            );
+            let pin = pins.iter().find(|pin| app.belongs_to(&pin.app()));
+            println!(
+                "{:?}
     {app:?}
-    pin: {:?}", window::title(hwnd), pin.map(|p| &p.name));
+    pin: {:?}",
+                window::title(hwnd),
+                pin.map(|p| &p.name)
+            );
         }
     }
 

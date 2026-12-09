@@ -319,10 +319,12 @@ fn buttons(
     }
     for task in tasks {
         let window = (task.window, task.title.clone());
-        let group = groups.iter_mut().find(|g| {
-            // A pinned application gathers its windows in both modes; the others only in
-            // `Stack`, and never when the application is unknown.
-            (g.pin.is_some() || multi == MultiWindow::Stack) && g.app.same_app(&task.app)
+        let group = groups.iter_mut().find(|g| match g.pin {
+            // A pinned application gathers its windows in both modes, the windows its
+            // launcher opened too.
+            Some(_) => task.app.belongs_to(&g.app),
+            // The others only in `Stack`, and never when the application is unknown.
+            None => multi == MultiWindow::Stack && g.app.same_app(&task.app),
         });
         match group {
             Some(group) => group.windows.push(window),
@@ -527,6 +529,7 @@ mod tests {
             window: WindowId(id),
             title: format!("window {id}"),
             app: app(name),
+            app_name: name.to_uppercase(),
             icon: None,
         }
     }

@@ -266,6 +266,7 @@ mod tests {
                     window: WindowId(id),
                     title: String::new(),
                     app: AppId::default(),
+                    app_name: String::new(),
                     icon: None,
                 })
                 .collect(),
