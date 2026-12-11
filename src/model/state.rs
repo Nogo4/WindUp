@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use super::{Event, LocalTime, Notification, Pin, Task, WindowId, WorkspaceInfo};
+use super::{Event, LocalTime, Memory, Notification, Pin, Task, WindowId, WorkspaceInfo};
 
 /// Everything known about the system, built from events. Components render from it, so a
 /// component created later (e.g. after a config reload) sees the current values right away.
@@ -20,6 +20,10 @@ pub struct State {
     pub attention: HashSet<WindowId>,
     /// Empty without `[workspaces]`.
     pub workspaces: Vec<WorkspaceInfo>,
+    /// Percent of the processor time used since the previous reading. `None` before the second
+    /// reading: the first one has nothing to compare with.
+    pub cpu: Option<u8>,
+    pub memory: Option<Memory>,
 }
 
 impl State {
@@ -63,6 +67,8 @@ impl State {
                 }
             }
             Event::Workspaces(all) => self.workspaces = all.clone(),
+            Event::Cpu(usage) => self.cpu = Some(*usage),
+            Event::Memory(memory) => self.memory = Some(*memory),
             Event::SlideDone(_) => {}
             // A command, not a fact: `main` runs the binds.
             Event::Shortcut(_) => {}
@@ -103,8 +109,6 @@ impl State {
             | Event::MouseMoved(_)
             | Event::KeyboardLayout(_)
             | Event::Idle(_)
-            | Event::Cpu(_)
-            | Event::Memory(_)
             | Event::Disks(_)
             | Event::Network(_)
             | Event::NetworkConnection(_)
