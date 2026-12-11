@@ -34,11 +34,31 @@ pub fn exe_name(pid: u32) -> Option<String> {
 }
 
 /// Starts a program, the way a double click in Explorer would.
+///
+/// On a thread of its own: `ShellExecuteW` runs a message loop of its own while it works,
+/// which takes the loop thread's thread messages and drops them. On the loop thread, it ate
+/// the event queue's wake-up: no key, window or task event was handled again after a launch
+/// from the bar.
 pub fn launch(path: &str) {
+    let path = path.to_owned();
+    let spawned = std::thread::Builder::new()
+        .name("launch".into())
+        .spawn(move || launch_here(&path));
+    if let Err(e) = spawned {
+        log::warn!("launching: {e}");
+    }
+}
+
+fn launch_here(path: &str) {
+    use windows::Win32::System::Com::{
+        COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx, CoUninitialize,
+    };
     use windows::Win32::UI::Shell::ShellExecuteW;
     use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
     use windows::core::{HSTRING, w};
 
+    // ShellExecute may hand the work to a shell extension, which needs COM (single-threaded).
+    let com = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) };
     let result = unsafe {
         ShellExecuteW(
             None,
@@ -52,5 +72,8 @@ pub fn launch(path: &str) {
     // Values above 32 mean success.
     if result.0 as isize <= 32 {
         log::warn!("launching {path}: error {}", result.0 as isize);
+    }
+    if com.is_ok() {
+        unsafe { CoUninitialize() };
     }
 }
