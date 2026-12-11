@@ -12,6 +12,7 @@ use components::Action;
 use components::bar::Bar;
 use components::clock::Clock;
 use components::notifications::Notifications;
+use components::widgets::SystemWidget;
 use config::{Bind, BindAction, Config};
 use model::{Event, ImageStore, Shortcut, Target, Topic};
 use platform::taskbar::Taskbar;
@@ -69,6 +70,14 @@ fn main() -> anyhow::Result<()> {
     if let Some(notifications) = config.notifications {
         let notifications = Notifications::component(notifications, app.backend())?;
         app.mount(notifications, screen)?;
+    }
+
+    for (index, widget) in std::mem::take(&mut config.widgets).into_iter().enumerate() {
+        // A mistake in one widget (a bad placeholder, a font that fails) leaves the others.
+        match SystemWidget::component(widget, index, app.backend()) {
+            Ok(widget) => app.mount(widget, screen)?,
+            Err(e) => log::error!("{e:#}"),
+        }
     }
 
     let mut topics = app.topics();

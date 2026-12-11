@@ -5,6 +5,7 @@ pub mod bar;
 pub mod clock;
 pub mod notifications;
 pub mod popup;
+pub mod widgets;
 
 use std::time::Duration;
 
