@@ -1,6 +1,7 @@
 //! The TOML config. Pure: reading the file is the only I/O, everything else is unit-tested.
 
 mod bar;
+mod binds;
 mod clock;
 mod hide;
 mod layout;
@@ -10,6 +11,7 @@ mod paths;
 mod shortcuts;
 mod time_format;
 mod validate;
+mod workspaces;
 
 use serde::Deserialize;
 
@@ -17,6 +19,7 @@ pub use bar::{
     BarConfig, FontOverride, Indicator, MenuConfig, ModuleKind, MultiWindow, StackClick,
     StyleOverride, TasksConfig, TooltipConfig,
 };
+pub use binds::{Bind, BindAction};
 pub use clock::ClockConfig;
 pub use hide::HideConfig;
 pub use layout::{Edge, Length, Position};
@@ -25,6 +28,7 @@ pub use notifications::NotificationsConfig;
 pub use paths::default_path;
 pub use shortcuts::ShortcutsConfig;
 pub use time_format::TimeFormat;
+pub use workspaces::{MonitorRef, WorkspacesConfig};
 
 /// One field per component: a component exists only if its section is in the file.
 #[derive(Debug, Default, PartialEq, Deserialize)]
@@ -35,4 +39,8 @@ pub struct Config {
     pub notifications: Option<NotificationsConfig>,
     pub hide: Option<HideConfig>,
     pub shortcuts: Option<ShortcutsConfig>,
+    pub workspaces: Option<WorkspacesConfig>,
+    /// `[[binds]]`: not a component, so a list rather than an optional section.
+    #[serde(default)]
+    pub binds: Vec<Bind>,
 }

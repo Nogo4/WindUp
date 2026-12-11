@@ -4,7 +4,8 @@ use super::{
     App, AudioDevice, AudioSession, BluetoothDevice, BluetoothDeviceId, Connection, Disk, Key,
     KeyboardLayout, LocalTime, LockKeys, MediaSession, MediaSessionId, Memory, Modifiers, Monitor,
     MouseButton, Notification, NotificationId, Pin, PixelRect, Point, PowerSource, RadioState, Rgb,
-    Task, Theme, Throughput, Volume, WifiConnection, WifiNetwork, WindowId, WindowInfo,
+    Shortcut, Task, Theme, Throughput, Volume, WifiConnection, WifiNetwork, WindowId, WindowInfo,
+    WorkspaceInfo,
 };
 
 /// Everything WindUp reacts to, whatever its source.
@@ -70,6 +71,8 @@ pub enum Event {
     Modifiers(Modifiers),
     /// Sent when one of them changes, and at startup.
     LockKeys(LockKeys),
+    /// A bound shortcut was pressed, or repeats while held. Never reaches Windows.
+    Shortcut(Shortcut),
 
     MouseButton {
         button: MouseButton,
@@ -141,6 +144,9 @@ pub enum Event {
     Notification(Notification),
     /// The notification was dismissed, or removed by its application.
     NotificationRemoved(NotificationId),
+
+    /// WindUp's own workspaces, in order. Always the full list, sent when it changes.
+    Workspaces(Vec<WorkspaceInfo>),
 }
 
 impl Event {
@@ -179,6 +185,7 @@ impl Event {
             Event::Notifications(_) | Event::Notification(_) | Event::NotificationRemoved(_) => {
                 Topic::Notifications
             }
+            Event::Workspaces(_) => Topic::Workspaces,
             Event::Windows(_)
             | Event::WindowCreated(_)
             | Event::WindowDestroyed(_)
@@ -198,6 +205,7 @@ impl Event {
             | Event::KeyUp(_)
             | Event::Modifiers(_)
             | Event::LockKeys(_)
+            | Event::Shortcut(_)
             | Event::KeyboardLayout(_) => Topic::Keyboard,
             Event::MouseButton { .. } | Event::MouseWheel { .. } | Event::MouseMoved(_) => {
                 Topic::Mouse
@@ -227,10 +235,12 @@ pub enum Topic {
     Apps,
     Tasks,
     Notifications,
+    /// Produced by WindUp itself, not by a source: no source to start.
+    Workspaces,
 }
 
 impl Topic {
-    pub const ALL: [Topic; 17] = [
+    pub const ALL: [Topic; 18] = [
         Topic::Time,
         Topic::Displays,
         Topic::Appearance,
@@ -248,5 +258,6 @@ impl Topic {
         Topic::Apps,
         Topic::Tasks,
         Topic::Notifications,
+        Topic::Workspaces,
     ];
 }

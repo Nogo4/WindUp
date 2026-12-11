@@ -12,12 +12,13 @@ use components::Action;
 use components::bar::Bar;
 use components::clock::Clock;
 use components::notifications::Notifications;
-use config::Config;
-use model::{Event, ImageStore, Topic};
+use config::{Bind, BindAction, Config};
+use model::{Event, ImageStore, Shortcut, Topic};
 use platform::taskbar::Taskbar;
+use platform::workspaces::WorkspaceManager;
 use platform::{display, message_loop};
 use render::dcomp::DCompBackend;
-use sources::Sources;
+use sources::{Sources, SwallowedShortcuts};
 
 fn main() -> anyhow::Result<()> {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
@@ -27,7 +28,7 @@ fn main() -> anyhow::Result<()> {
         Some(path) => path,
         None => config::default_path()?,
     };
-    let config = match config::load(&path)? {
+    let mut config = match config::load(&path)? {
         Some(loaded) => {
             log::info!("config: {}", path.display());
             for error in &loaded.errors {
@@ -75,13 +76,33 @@ fn main() -> anyhow::Result<()> {
     if args.watch_events {
         topics.extend(Topic::ALL);
     }
-    let disabled_shortcuts = config.shortcuts.map(|s| s.disable).unwrap_or_default();
-    for shortcut in &disabled_shortcuts {
+    let shortcuts = SwallowedShortcuts {
+        disabled: config.shortcuts.map(|s| s.disable).unwrap_or_default(),
+        bound: config.binds.iter().map(|bind| bind.keys).collect(),
+    };
+    for shortcut in &shortcuts.disabled {
         log::info!("shortcut disabled: {shortcut}");
+    }
+    for bind in &config.binds {
+        log::info!("bind: {} → {:?}", bind.keys, bind.actions);
+    }
+    if !config.binds.is_empty() {
+        // `Event::Shortcut` comes under this topic.
+        topics.insert(Topic::Keyboard);
+    }
+    // Dropped when `main` returns, like the taskbar: every hidden window is shown again.
+    let mut workspaces = config.workspaces.take().map(WorkspaceManager::start);
+    if let Some(workspaces) = &mut workspaces {
+        topics.extend([Topic::Windows, Topic::Displays]);
+        app.handle(
+            workspaces
+                .changed_info()
+                .unwrap_or(Event::Workspaces(Vec::new())),
+        );
     }
     // The pins are kept next to the config: they are the user's, like the config.
     let pins = path.with_file_name("pins.toml");
-    let sources = Sources::start(&topics, disabled_shortcuts, images, pins)?;
+    let sources = Sources::start(&topics, shortcuts, images, pins)?;
 
     log::info!("WindUp started, Ctrl+C to quit");
     message_loop::run(|msg| {
@@ -107,14 +128,59 @@ fn main() -> anyhow::Result<()> {
             if let Some(taskbar) = &taskbar {
                 taskbar.on_event(&event);
             }
+            if let Some(workspaces) = &mut workspaces {
+                workspaces.on_event(&event);
+            }
+            if let Event::Shortcut(shortcut) = &event {
+                run_binds(&config.binds, *shortcut, workspaces.as_mut());
+            }
             app.handle(event);
+            if let Some(info) = workspaces.as_mut().and_then(WorkspaceManager::changed_info) {
+                app.handle(info);
+            }
         });
         for action in app.pointer_input() {
             perform(action, &sources);
         }
+        if let Some(info) = workspaces.as_mut().and_then(WorkspaceManager::changed_info) {
+            app.handle(info);
+        }
     })?;
     log::info!("WindUp stopped");
     Ok(())
+}
+
+/// Runs the actions of every bind on this shortcut, in the config's order.
+fn run_binds(binds: &[Bind], shortcut: Shortcut, mut workspaces: Option<&mut WorkspaceManager>) {
+    for bind in binds.iter().filter(|bind| bind.keys == shortcut) {
+        // Consecutive placements are combined into one move: the window is moved
+        // asynchronously, so reading its bounds back between two of them would be too early.
+        let mut placements = Vec::new();
+        for action in &bind.actions {
+            if let BindAction::Place(placement) = action {
+                placements.push(*placement);
+                continue;
+            }
+            if !placements.is_empty() {
+                platform::window::place_focused(&std::mem::take(&mut placements));
+            }
+            let Some(workspaces) = workspaces.as_deref_mut() else {
+                log::warn!("bind {}: workspaces need a [workspaces] section", bind.keys);
+                continue;
+            };
+            match action {
+                BindAction::Workspace(target) => workspaces.workspace(target.clone()),
+                BindAction::MoveToWorkspace { target, follow } => {
+                    workspaces.move_to_workspace(target.clone(), *follow)
+                }
+                BindAction::ToggleSpecial(name) => workspaces.toggle_special(name),
+                BindAction::Place(_) => unreachable!("handled above"),
+            }
+        }
+        if !placements.is_empty() {
+            platform::window::place_focused(&placements);
+        }
+    }
 }
 
 /// Carries out what a component asked for.
@@ -133,3 +199,4 @@ fn perform(action: Action, sources: &Sources) {
         Action::MovePin { from, to } => sources.tasks(TasksCommand::Move { from, to }),
     }
 }
+

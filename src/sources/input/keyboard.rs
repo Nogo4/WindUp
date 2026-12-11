@@ -24,6 +24,10 @@ pub struct Keyboard {
     locks: LockKeys,
     /// The Windows shortcuts the user turned off: swallowed, so that WindUp can use them.
     disabled: Vec<Shortcut>,
+    /// The shortcuts bound to WindUp actions: swallowed too, and reported.
+    bound: Vec<Shortcut>,
+    /// The bound shortcut the last `verdict` recognized, until `take_fired` reads it.
+    fired: Option<Shortcut>,
     /// The keys swallowed and not yet released: their release is swallowed too, and so is their
     /// auto-repeat.
     swallowed: HashSet<Key>,
@@ -41,15 +45,27 @@ impl Keyboard {
             modifiers: Modifiers::default(),
             locks,
             disabled,
+            bound: Vec::new(),
+            fired: None,
             swallowed: HashSet::new(),
             tap_cancelled: false,
         }
     }
 
+    pub fn with_binds(mut self, bound: Vec<Shortcut>) -> Self {
+        self.bound = bound;
+        self
+    }
+
+    /// The bound shortcut recognized by the last `verdict`, on its press and on each repeat.
+    pub fn take_fired(&mut self) -> Option<Shortcut> {
+        self.fired.take()
+    }
+
     /// To call after `key`, which updates the modifiers.
     pub fn verdict(&mut self, key: Key, down: bool) -> Verdict {
         const SWALLOW: Verdict = Verdict::Swallow { cancel_tap: false };
-        if self.disabled.is_empty() {
+        if self.disabled.is_empty() && self.bound.is_empty() {
             return Verdict::Pass;
         }
         if !down {
@@ -60,15 +76,20 @@ impl Keyboard {
                 Verdict::Pass
             };
         }
-        if self.swallowed.contains(&key) {
-            return SWALLOW;
-        }
         // Exactly these modifiers: turning off Win+Tab leaves Win+Shift+Tab alone.
         let pressed = Shortcut {
             modifiers: self.modifiers,
             key,
         };
-        if !self.disabled.contains(&pressed) {
+        let bound = self.bound.contains(&pressed);
+        if bound {
+            self.fired = Some(pressed);
+        }
+        // An auto-repeat: swallowed like the press, and a bind fires again.
+        if self.swallowed.contains(&key) {
+            return SWALLOW;
+        }
+        if !bound && !self.disabled.contains(&pressed) {
             return Verdict::Pass;
         }
         self.swallowed.insert(key);
@@ -306,6 +327,44 @@ mod tests {
         let mut keyboard = Keyboard::new(LockKeys::default(), vec![shortcut("Alt+F4")]);
         let all = verdicts(&mut keyboard, &[(Key::ALT_LEFT, true), (Key(0x73), true)]);
         assert_eq!(all[1], SWALLOW_AND_CANCEL);
+    }
+
+    #[test]
+    fn binds_are_swallowed_and_fire_on_each_press_and_repeat() {
+        let bind = shortcut("Win+Alt+L");
+        let mut keyboard = Keyboard::new(LockKeys::default(), Vec::new()).with_binds(vec![bind]);
+        let l = Key(0x4C);
+        let mut verdicts = Vec::new();
+        let mut fired = Vec::new();
+        for (key, down) in [
+            (Key::WIN_LEFT, true),
+            (Key::ALT_LEFT, true),
+            (l, true),
+            (l, true), // auto-repeat
+            (l, false),
+            (Key::ALT_LEFT, false),
+            (l, true), // Win+L: not bound
+        ] {
+            keyboard.key(key, down);
+            verdicts.push(keyboard.verdict(key, down));
+            fired.push(keyboard.take_fired());
+        }
+        assert_eq!(
+            verdicts,
+            [
+                Verdict::Pass,
+                Verdict::Pass,
+                SWALLOW_AND_CANCEL,
+                SWALLOW,
+                SWALLOW,
+                Verdict::Pass,
+                Verdict::Pass
+            ]
+        );
+        assert_eq!(
+            fired,
+            [None, None, Some(bind), Some(bind), None, None, None]
+        );
     }
 
     #[test]

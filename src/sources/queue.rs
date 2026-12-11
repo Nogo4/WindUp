@@ -74,8 +74,9 @@ impl Pending {
             return;
         }
         // Windows often repeats itself (DBT_DEVNODES_CHANGED comes in bursts): an event equal
-        // to the one still waiting adds nothing.
-        if self.0.last() != Some(&event) {
+        // to the one still waiting adds nothing. A bind pressed twice is two presses, though:
+        // holding a nudge must nudge each time.
+        if matches!(event, Event::Shortcut(_)) || self.0.last() != Some(&event) {
             self.0.push(event);
         }
     }
@@ -157,6 +158,15 @@ mod tests {
                 Event::WindowMoved(WindowId(1), rect(3)),
             ]
         );
+    }
+
+    #[test]
+    fn keeps_every_press_of_a_bind() {
+        let shortcut: crate::model::Shortcut = "Win+Alt+L".parse().unwrap();
+        let mut pending = Pending::default();
+        pending.push(Event::Shortcut(shortcut));
+        pending.push(Event::Shortcut(shortcut));
+        assert_eq!(pending.0.len(), 2);
     }
 
     #[test]

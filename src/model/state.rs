@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use super::{Event, LocalTime, Notification, Pin, Task, WindowId};
+use super::{Event, LocalTime, Notification, Pin, Task, WindowId, WorkspaceInfo};
 
 /// Everything known about the system, built from events. Components render from it, so a
 /// component created later (e.g. after a config reload) sees the current values right away.
@@ -18,6 +18,8 @@ pub struct State {
     pub focused: Option<WindowId>,
     /// The windows that flashed to ask for attention and have not had the focus since.
     pub attention: HashSet<WindowId>,
+    /// Empty without `[workspaces]`.
+    pub workspaces: Vec<WorkspaceInfo>,
 }
 
 impl State {
@@ -60,6 +62,9 @@ impl State {
                     all.retain(|n| n.id != *id);
                 }
             }
+            Event::Workspaces(all) => self.workspaces = all.clone(),
+            // A command, not a fact: `main` runs the binds.
+            Event::Shortcut(_) => {}
             // Not kept yet: no component reads them. Each gets a field when one does.
             Event::TimeChanged
             | Event::Displays(_)

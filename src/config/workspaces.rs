@@ -1,0 +1,83 @@
+//! `[workspaces]`: Hyprland-style workspaces exist only when this section is present.
+
+use serde::Deserialize;
+use serde::de::{self, Deserializer};
+
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct WorkspacesConfig {
+    /// `workspace N` on the workspace already shown goes back to the previous one.
+    pub back_and_forth: bool,
+    /// Move the cursor to the monitor that gets the focus.
+    pub warp_cursor: bool,
+    pub rule: Vec<WorkspaceRule>,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WorkspaceRule {
+    #[serde(deserialize_with = "workspace_number")]
+    pub workspace: u32,
+    #[serde(default)]
+    pub monitor: Option<MonitorRef>,
+    #[serde(default)]
+    pub persistent: bool,
+}
+
+/// A monitor in the config.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(untagged)]
+pub enum MonitorRef {
+    /// 1 is the leftmost monitor; counted again whenever monitors change.
+    Index(u32),
+    /// The device name, `\\.\DISPLAY2`.
+    Name(String),
+}
+
+pub fn workspace_number<'de, D: Deserializer<'de>>(d: D) -> Result<u32, D::Error> {
+    let value = u32::deserialize(d)?;
+    if value >= 1 {
+        Ok(value)
+    } else {
+        Err(de::Error::custom("workspaces are numbered from 1"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::load::parse;
+
+    #[test]
+    fn reads_options_and_rules() {
+        let loaded = parse(
+            "[workspaces]\nback_and_forth = true\n\
+             [[workspaces.rule]]\nworkspace = 3\nmonitor = 2\npersistent = true\n\
+             [[workspaces.rule]]\nworkspace = 4\nmonitor = '\\\\.\\DISPLAY1'\n",
+        );
+        assert!(loaded.errors.is_empty(), "{:?}", loaded.errors);
+        let config = loaded.config.workspaces.unwrap();
+        assert!(config.back_and_forth && !config.warp_cursor);
+        assert_eq!(
+            config.rule,
+            [
+                WorkspaceRule {
+                    workspace: 3,
+                    monitor: Some(MonitorRef::Index(2)),
+                    persistent: true,
+                },
+                WorkspaceRule {
+                    workspace: 4,
+                    monitor: Some(MonitorRef::Name(r"\\.\DISPLAY1".into())),
+                    persistent: false,
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn workspace_zero_does_not_exist() {
+        let loaded = parse("[workspaces]\n[[workspaces.rule]]\nworkspace = 0\n");
+        assert!(loaded.errors[0].contains("from 1"), "{}", loaded.errors[0]);
+    }
+}

@@ -49,6 +49,19 @@ pub fn parse(text: &str) -> Loaded {
             shortcuts: table
                 .get("shortcuts")
                 .map(|v| v.clone().try_into().unwrap_or_default()),
+            workspaces: table
+                .get("workspaces")
+                .map(|v| v.clone().try_into().unwrap_or_default()),
+            // Bind by bind: one with a mistake is left out, the others still work.
+            binds: table
+                .get("binds")
+                .and_then(toml::Value::as_array)
+                .map(|list| {
+                    list.iter()
+                        .filter_map(|bind| bind.clone().try_into().ok())
+                        .collect()
+                })
+                .unwrap_or_default(),
         },
         // Not even valid TOML: nothing can be trusted.
         Err(_) => Config::default(),

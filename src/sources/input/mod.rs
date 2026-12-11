@@ -1,6 +1,7 @@
 //! Keyboard and mouse, through low-level hooks. Observation only: every key and click is passed
 //! on with `CallNextHookEx`, with one opt-in exception: the shortcuts the user turned off
-//! (`[shortcuts] disable`) are swallowed, so that Windows does not react to them.
+//! (`[shortcuts] disable`) or bound (`[[binds]]`) are swallowed, so that Windows does not react
+//! to them.
 //!
 //! Windows calls a low-level hook through the message loop of the thread that installed it, and
 //! the whole system's input waits for the answer. On the main thread, a slow redraw would make
@@ -25,7 +26,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 use super::queue;
-use crate::model::{Key, LockKeys, Point, Shortcut};
+use crate::model::{Event, Key, LockKeys, Point, Shortcut};
 use keyboard::{Keyboard, Verdict};
 
 thread_local! {
@@ -39,12 +40,18 @@ pub struct InputHooks {
 }
 
 impl InputHooks {
-    /// Turned-off shortcuts need the keyboard hook even when nobody wants keyboard events.
-    pub fn start(keyboard: bool, mouse: bool, disabled: Vec<Shortcut>) -> anyhow::Result<Self> {
+    /// Turned-off and bound shortcuts need the keyboard hook even when nobody wants keyboard
+    /// events.
+    pub fn start(
+        keyboard: bool,
+        mouse: bool,
+        shortcuts: SwallowedShortcuts,
+    ) -> anyhow::Result<Self> {
+        let keyboard = keyboard || !shortcuts.is_empty();
         let (started, thread) = mpsc::channel();
         let handle = std::thread::Builder::new()
             .name("input hooks".into())
-            .spawn(move || run(keyboard || !disabled.is_empty(), mouse, disabled, started))?;
+            .spawn(move || run(keyboard, mouse, shortcuts, started))?;
         let thread = thread
             .recv()
             .context("the input hook thread stopped at startup")?;
@@ -64,7 +71,22 @@ impl Drop for InputHooks {
     }
 }
 
-fn run(keyboard: bool, mouse: bool, disabled: Vec<Shortcut>, started: mpsc::Sender<u32>) {
+/// The shortcuts the keyboard hook keeps from Windows and every application.
+#[derive(Debug, Clone, Default)]
+pub struct SwallowedShortcuts {
+    /// Turned off (`[shortcuts] disable`): nothing happens.
+    pub disabled: Vec<Shortcut>,
+    /// Bound to WindUp actions (`[[binds]]`): reported as `Event::Shortcut`.
+    pub bound: Vec<Shortcut>,
+}
+
+impl SwallowedShortcuts {
+    pub fn is_empty(&self) -> bool {
+        self.disabled.is_empty() && self.bound.is_empty()
+    }
+}
+
+fn run(keyboard: bool, mouse: bool, shortcuts: SwallowedShortcuts, started: mpsc::Sender<u32>) {
     let mut msg = MSG::default();
     // A thread only gets a message queue once it calls a message function: create it now, so
     // the WM_QUIT posted by `drop` cannot be lost.
@@ -73,7 +95,7 @@ fn run(keyboard: bool, mouse: bool, disabled: Vec<Shortcut>, started: mpsc::Send
 
     let mut hooks = Vec::new();
     if keyboard {
-        let state = Keyboard::new(lock_keys(), disabled);
+        let state = Keyboard::new(lock_keys(), shortcuts.disabled).with_binds(shortcuts.bound);
         queue::push(state.initial());
         KEYBOARD.set(Some(state));
         hooks.extend(install(WH_KEYBOARD_LL, keyboard_hook));
@@ -125,8 +147,10 @@ unsafe extern "system" fn keyboard_hook(code: i32, wparam: WPARAM, lparam: LPARA
             keyboard
                 .as_mut()
                 .map_or((Vec::new(), Verdict::Pass), |keyboard| {
-                    let events = keyboard.key(key, down);
-                    (events, keyboard.verdict(key, down))
+                    let mut events = keyboard.key(key, down);
+                    let verdict = keyboard.verdict(key, down);
+                    events.extend(keyboard.take_fired().map(Event::Shortcut));
+                    (events, verdict)
                 })
         });
         queue::push(events);

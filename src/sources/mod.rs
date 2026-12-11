@@ -11,6 +11,7 @@ mod notifications;
 mod notify;
 mod poll;
 mod queue;
+
 mod tasks;
 mod timer;
 mod wifi;
@@ -23,7 +24,8 @@ use std::path::PathBuf;
 use windows::Win32::UI::WindowsAndMessaging::MSG;
 
 pub use crate::model::ImageStore;
-use crate::model::{Event, Shortcut, Topic};
+use crate::model::{Event, Topic};
+pub use input::SwallowedShortcuts;
 pub use tasks::Command as TasksCommand;
 
 /// The sources running for the current set of subscribed topics.
@@ -46,11 +48,12 @@ pub struct Sources {
 }
 
 impl Sources {
-    /// `disabled_shortcuts` are swallowed: unlike the topics, they change what the user can do.
+    /// `shortcuts` are swallowed: unlike the topics, they change what the user can do. The
+    /// bound ones arrive as `Event::Shortcut`, under `Topic::Keyboard`.
     /// `pins` is the file the pinned applications are kept in.
     pub fn start(
         topics: &HashSet<Topic>,
-        disabled_shortcuts: Vec<Shortcut>,
+        shortcuts: SwallowedShortcuts,
         images: ImageStore,
         pins: PathBuf,
     ) -> anyhow::Result<Self> {
@@ -74,12 +77,8 @@ impl Sources {
             topics.contains(&Topic::Keyboard),
             topics.contains(&Topic::Mouse),
         );
-        let input = if keyboard || mouse || !disabled_shortcuts.is_empty() {
-            Some(input::InputHooks::start(
-                keyboard,
-                mouse,
-                disabled_shortcuts,
-            )?)
+        let input = if keyboard || mouse || !shortcuts.is_empty() {
+            Some(input::InputHooks::start(keyboard, mouse, shortcuts)?)
         } else {
             None
         };

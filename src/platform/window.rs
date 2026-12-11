@@ -1,4 +1,5 @@
-//! Reading other applications' windows. Only `focus` and `minimize` change them, on request.
+//! Reading other applications' windows. Changing them (focus, minimize, close, place) only
+//! happens on the user's request: a click or a bind.
 
 use std::ffi::c_void;
 
@@ -9,13 +10,17 @@ use windows::Win32::Graphics::Dwm::{
 use windows::Win32::System::Threading::GetCurrentProcessId;
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GA_ROOT, GW_OWNER, GWL_EXSTYLE, GetAncestor, GetClassNameW, GetForegroundWindow,
-    GetWindow, GetWindowLongPtrW, GetWindowRect, GetWindowTextLengthW, GetWindowTextW,
-    GetWindowThreadProcessId, IsIconic, IsWindowVisible, SW_MINIMIZE, SW_RESTORE,
-    SetForegroundWindow, ShowWindow, ShowWindowAsync, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
+    GetShellWindow, GetWindow, GetWindowLongPtrW, GetWindowRect, GetWindowTextLengthW,
+    GetWindowTextW, GetWindowThreadProcessId, HWND_NOTOPMOST, HWND_TOPMOST, IsIconic, IsWindow,
+    IsWindowVisible, IsZoomed, SW_HIDE, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, SW_SHOWNA,
+    SW_SHOWNOACTIVATE, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER,
+    SWP_NOSIZE, SWP_NOZORDER, SetForegroundWindow, SetWindowPos, ShowWindow, ShowWindowAsync,
+    WS_EX_APPWINDOW, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
 };
 use windows::core::BOOL;
 
-use crate::model::{PixelRect, WindowId, WindowInfo};
+use super::display;
+use crate::model::{PixelRect, Placement, WindowId, WindowInfo};
 
 pub fn id(hwnd: HWND) -> WindowId {
     WindowId(hwnd.0 as isize)
@@ -138,7 +143,7 @@ fn is_cloaked(hwnd: HWND) -> bool {
     read.is_ok() && cloaked != 0
 }
 
-fn hwnd(id: WindowId) -> HWND {
+pub fn hwnd(id: WindowId) -> HWND {
     HWND(id.0 as *mut c_void)
 }
 
@@ -190,6 +195,160 @@ pub fn close(id: WindowId) {
 
     if let Err(e) = unsafe { PostMessageW(Some(hwnd(id)), WM_CLOSE, WPARAM(0), LPARAM(0)) } {
         log::warn!("closing {id:?}: {e}");
+    }
+}
+
+/// Moves and resizes the focused window, applying the placements one after the other. Only an
+/// application window: never the desktop, a shell window or one of WindUp's.
+pub fn place_focused(placements: &[Placement]) {
+    let Some(window) = foreground() else {
+        return;
+    };
+    if !is_task_window(window) || process_id(window) == unsafe { GetCurrentProcessId() } {
+        log::debug!("not placing {:?}: not an application window", id(window));
+        return;
+    }
+    // A maximized window ignores a new position: Windows keeps it maximized.
+    if unsafe { IsZoomed(window) }.as_bool() {
+        let _ = unsafe { ShowWindow(window, SW_RESTORE) };
+    }
+    let (Some(visible), Some((area, dpi))) = (bounds(window), display::work_area_of(window)) else {
+        return;
+    };
+    let scale = dpi as f32 / 96.0;
+    let target = placements.iter().fold(visible, |rect, placement| {
+        placement.apply(rect, area, scale)
+    });
+    set_visible_bounds(window, visible, target);
+}
+
+/// SetWindowPos takes the full window rectangle, invisible borders included: they are added
+/// back around the wanted visible frame.
+fn set_visible_bounds(window: HWND, visible: PixelRect, target: PixelRect) {
+    let mut outer = RECT::default();
+    if let Err(e) = unsafe { GetWindowRect(window, &mut outer) } {
+        log::warn!("GetWindowRect({:?}): {e}", id(window));
+        return;
+    }
+    let left = target.left - (visible.left - outer.left);
+    let top = target.top - (visible.top - outer.top);
+    let right = target.right + (outer.right - visible.right);
+    let bottom = target.bottom + (outer.bottom - visible.bottom);
+    // Asynchronous: a frozen application cannot block the loop.
+    let flags = SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS;
+    let moved = unsafe { SetWindowPos(window, None, left, top, right - left, bottom - top, flags) };
+    // An administrator window refuses a non-elevated process (UIPI).
+    if let Err(e) = moved {
+        log::warn!("placing {:?}: {e}", id(window));
+    }
+}
+
+pub fn is_task_window_id(id: WindowId) -> bool {
+    is_task_window(hwnd(id))
+}
+
+/// Whether the handle still names a window: handles of destroyed windows get reused.
+pub fn exists(id: WindowId) -> bool {
+    unsafe { IsWindow(Some(hwnd(id))) }.as_bool()
+}
+
+/// Asynchronous, like every change below that targets another application's window: a
+/// frozen application cannot block the loop.
+pub fn hide(id: WindowId) {
+    if !unsafe { ShowWindowAsync(hwnd(id), SW_HIDE) }.as_bool() {
+        log::warn!("hiding {id:?} failed");
+    }
+}
+
+/// Shows without activating, in the state it was hidden in (minimized stays minimized).
+pub fn show(id: WindowId) {
+    if !unsafe { ShowWindowAsync(hwnd(id), SW_SHOWNA) }.as_bool() {
+        log::warn!("showing {id:?} failed");
+    }
+}
+
+/// The visible windows this one owns (dialogs, palettes): hiding a window leaves them on screen.
+pub fn owned_windows(owner: WindowId) -> Vec<WindowId> {
+    top_level_windows()
+        .into_iter()
+        .filter(|&w| is_visible(w))
+        .filter(|&w| unsafe { GetWindow(w, GW_OWNER) }.is_ok_and(|o| o == hwnd(owner)))
+        .map(id)
+        .collect()
+}
+
+pub fn is_topmost(id: WindowId) -> bool {
+    let style = unsafe { GetWindowLongPtrW(hwnd(id), GWL_EXSTYLE) } as u32;
+    style & WS_EX_TOPMOST.0 != 0
+}
+
+pub fn set_topmost(id: WindowId, topmost: bool) {
+    let after = if topmost {
+        HWND_TOPMOST
+    } else {
+        HWND_NOTOPMOST
+    };
+    let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS;
+    if let Err(e) = unsafe { SetWindowPos(hwnd(id), Some(after), 0, 0, 0, 0, flags) } {
+        log::warn!("topmost {topmost} on {id:?}: {e}");
+    }
+}
+
+/// Moves the window from one monitor to another, keeping its place and size as shares of the
+/// work areas. A maximized window is maximized again on the new monitor.
+pub fn move_to_monitor(id: WindowId, from: PixelRect, to: PixelRect) {
+    let window = hwnd(id);
+    let maximized = unsafe { IsZoomed(window) }.as_bool();
+    if maximized {
+        // A maximized window ignores a new position. Restoring it shows it: it was about to
+        // be shown anyway.
+        let _ = unsafe { ShowWindow(window, SW_SHOWNOACTIVATE) };
+    }
+    let Some(visible) = bounds(window) else {
+        return;
+    };
+    let share = |value: i32, start: i32, len: i32| (value - start) as f32 / len.max(1) as f32;
+    let (from_w, from_h) = (from.right - from.left, from.bottom - from.top);
+    let (to_w, to_h) = (to.right - to.left, to.bottom - to.top);
+    let place = |value: i32, from_start, from_len, to_start, to_len: i32| {
+        to_start + (share(value, from_start, from_len) * to_len as f32).round() as i32
+    };
+    let target = PixelRect {
+        left: place(visible.left, from.left, from_w, to.left, to_w),
+        top: place(visible.top, from.top, from_h, to.top, to_h),
+        right: place(visible.right, from.left, from_w, to.left, to_w),
+        bottom: place(visible.bottom, from.top, from_h, to.top, to_h),
+    };
+    set_visible_bounds(window, visible, target);
+    if maximized {
+        let _ = unsafe { ShowWindowAsync(window, SW_MAXIMIZE) };
+    }
+}
+
+/// `SetForegroundWindow` is refused unless this process received the last input, which a bind
+/// swallowed by the hook does not always count as. Injecting an empty mouse input makes it so.
+pub fn force_focus(id: WindowId) {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{INPUT, INPUT_MOUSE, SendInput};
+
+    let window = hwnd(id);
+    if unsafe { SetForegroundWindow(window) }.as_bool() {
+        return;
+    }
+    let input = INPUT {
+        r#type: INPUT_MOUSE,
+        ..Default::default()
+    };
+    unsafe { SendInput(&[input], size_of::<INPUT>() as i32) };
+    if !unsafe { SetForegroundWindow(window) }.as_bool() {
+        log::warn!("SetForegroundWindow({id:?}) refused");
+    }
+}
+
+/// Gives the focus to the desktop, so that no hidden window keeps it.
+pub fn focus_desktop() {
+    let shell = unsafe { GetShellWindow() };
+    if !shell.is_invalid() {
+        force_focus(id(shell));
     }
 }
 
