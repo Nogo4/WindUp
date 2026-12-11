@@ -110,8 +110,12 @@ impl WorkspaceManager {
                     self.model.focus_monitor(&monitor);
                 }
             }
-            // Only the user's drags: WindUp's own moves do not start a move-size loop.
-            Event::WindowMoveEnded(id) => {
+            // Any move, not only the user's drags: Win+Shift+Arrow, snapping, WindUp's own
+            // `move`/`place` binds and applications placing themselves start no move-size loop,
+            // and a window left in its old monitor's workspace would be hidden or kept there by
+            // switches made on the other monitor. WindUp's own switches move windows to the
+            // monitor they already belong to, so this changes nothing for them.
+            Event::WindowMoved(id, _) | Event::WindowMoveEnded(id) if self.model.contains(*id) => {
                 if let Some(monitor) = display::monitor_name_of(window::hwnd(*id)) {
                     self.model.window_on_monitor(*id, &monitor);
                 }
