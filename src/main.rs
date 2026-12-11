@@ -101,7 +101,8 @@ fn main() -> anyhow::Result<()> {
     // Dropped when `main` returns, like the taskbar: every hidden window is shown again.
     let mut workspaces = config.workspaces.take().map(WorkspaceManager::start);
     if let Some(workspaces) = &mut workspaces {
-        topics.extend([Topic::Windows, Topic::Displays]);
+        // Workspaces: the end of a slide comes back through the queue.
+        topics.extend([Topic::Windows, Topic::Displays, Topic::Workspaces]);
         app.handle(
             workspaces
                 .changed_info()

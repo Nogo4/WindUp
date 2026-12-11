@@ -12,6 +12,9 @@ mod notify;
 mod poll;
 mod queue;
 
+/// For WindUp's own threads (the workspace slide): the event comes out of the loop like any
+/// source's.
+pub use queue::push as post;
 mod tasks;
 mod timer;
 mod wifi;

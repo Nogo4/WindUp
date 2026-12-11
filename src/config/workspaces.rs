@@ -3,6 +3,9 @@
 use serde::Deserialize;
 use serde::de::{self, Deserializer};
 
+use super::validate::easing;
+use crate::render::Easing;
+
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct WorkspacesConfig {
@@ -11,6 +14,39 @@ pub struct WorkspacesConfig {
     /// Move the cursor to the monitor that gets the focus.
     pub warp_cursor: bool,
     pub rule: Vec<WorkspaceRule>,
+    pub animation: SwitchAnimation,
+}
+
+/// `[workspaces.animation]`: how a monitor goes from one workspace to another.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct SwitchAnimation {
+    pub style: SwitchStyle,
+    /// Milliseconds; 0 switches at once.
+    pub duration: u64,
+    #[serde(deserialize_with = "easing")]
+    pub easing: Easing,
+}
+
+impl Default for SwitchAnimation {
+    fn default() -> Self {
+        Self {
+            style: SwitchStyle::Slide,
+            duration: 250,
+            easing: Easing::EaseOutCubic,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SwitchStyle {
+    /// Sideways: a higher workspace comes from the right.
+    Slide,
+    /// Up and down: a higher workspace comes from below.
+    SlideVertical,
+    Fade,
+    None,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -72,6 +108,22 @@ mod tests {
                     persistent: false,
                 },
             ]
+        );
+    }
+
+    #[test]
+    fn the_switch_slides_unless_told_otherwise() {
+        let loaded = parse("[workspaces]\n");
+        let animation = loaded.config.workspaces.unwrap().animation;
+        assert_eq!(animation.style, SwitchStyle::Slide);
+        let loaded = parse(
+            "[workspaces.animation]\nstyle = \"slide-vertical\"\nduration = 300\neasing = \"linear\"\n",
+        );
+        assert!(loaded.errors.is_empty(), "{:?}", loaded.errors);
+        let animation = loaded.config.workspaces.unwrap().animation;
+        assert_eq!(
+            (animation.style, animation.duration, animation.easing),
+            (SwitchStyle::SlideVertical, 300, Easing::Linear)
         );
     }
 

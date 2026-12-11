@@ -430,6 +430,11 @@ impl Workspaces {
         effects
     }
 
+    /// The regular workspace each monitor shows.
+    pub fn shown(&self) -> &HashMap<MonitorName, u32> {
+        &self.shown
+    }
+
     /// Regular workspaces, monitor by monitor (left to right), in order, for the bars.
     pub fn info(&self) -> Vec<WorkspaceInfo> {
         let mut all: Vec<WorkspaceInfo> = self

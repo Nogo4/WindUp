@@ -243,6 +243,23 @@ fn set_visible_bounds(window: HWND, visible: PixelRect, target: PixelRect) {
     }
 }
 
+pub fn is_minimized(id: WindowId) -> bool {
+    unsafe { IsIconic(hwnd(id)) }.as_bool()
+}
+
+/// The full window rectangle, invisible resize borders included, as `SetWindowPos` and DWM
+/// thumbnails see it.
+pub fn outer_bounds(id: WindowId) -> Option<PixelRect> {
+    let mut rect = RECT::default();
+    unsafe { GetWindowRect(hwnd(id), &mut rect) }.ok()?;
+    Some(PixelRect {
+        left: rect.left,
+        top: rect.top,
+        right: rect.right,
+        bottom: rect.bottom,
+    })
+}
+
 pub fn is_task_window_id(id: WindowId) -> bool {
     is_task_window(hwnd(id))
 }

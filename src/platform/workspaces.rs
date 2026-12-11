@@ -3,8 +3,10 @@
 //! and, after a crash, at the next start (`recovery`).
 
 use std::collections::{HashMap, HashSet};
+use std::time::Duration;
 
-use crate::config::{MonitorRef, WorkspacesConfig};
+use super::transition::{Motion, Plan, Slide};
+use crate::config::{MonitorRef, SwitchStyle, WorkspacesConfig};
 use crate::model::{Effect, Event, Monitor, Rule, Target, WindowId, WorkspaceInfo, Workspaces};
 
 use super::recovery::{self, Change, Entry};
@@ -22,6 +24,15 @@ pub struct WorkspaceManager {
     /// The focus WindUp just gave the desktop, not a click from the user on it.
     desktop_focus_expected: bool,
     last_info: Vec<WorkspaceInfo>,
+    /// The slide playing, with the windows to hide when it is over.
+    slide: Option<PendingSlide>,
+    next_slide: u64,
+}
+
+struct PendingSlide {
+    id: u64,
+    slide: Slide,
+    hides: Vec<Effect>,
 }
 
 impl WorkspaceManager {
@@ -36,6 +47,8 @@ impl WorkspaceManager {
             topmost: HashSet::new(),
             desktop_focus_expected: false,
             last_info: Vec::new(),
+            slide: None,
+            next_slide: 0,
         };
         manager.set_monitors(display::monitors_left_to_right());
         for hwnd in window::top_level_windows() {
@@ -63,6 +76,9 @@ impl WorkspaceManager {
     pub fn on_event(&mut self, event: &Event) {
         match event {
             Event::Displays(monitors) => self.set_monitors(monitors.clone()),
+            Event::SlideDone(id) if self.slide.as_ref().is_some_and(|s| s.id == *id) => {
+                self.end_slide();
+            }
             Event::WindowShown(info) => {
                 if self.hidden.remove(&info.id).is_some() {
                     // Its application showed it again by itself: it joins what is on screen
@@ -109,25 +125,111 @@ impl WorkspaceManager {
     /// several screens the user looks where the pointer is, and the focus often stays behind on
     /// a window of another screen.
     pub fn workspace(&mut self, target: Target) {
+        let before = self.model.shown().clone();
         let effects = match display::monitor_name_at_cursor() {
             Some(monitor) => self.model.workspace_on(&monitor, target),
             None => self.model.workspace(target),
         };
-        self.run(effects);
+        self.switch(before, effects);
     }
 
     /// A click in the bar of `monitor`.
     pub fn workspace_on(&mut self, monitor: &str, target: Target) {
+        let before = self.model.shown().clone();
         let effects = self.model.workspace_on(monitor, target);
-        self.run(effects);
+        self.switch(before, effects);
     }
 
     pub fn move_to_workspace(&mut self, target: Target, follow: bool) {
+        let before = self.model.shown().clone();
         let effects = self.model.move_to_workspace(target, follow);
-        self.run(effects);
+        self.switch(before, effects);
+    }
+
+    /// Runs the effects, animated when exactly one monitor changed workspace.
+    fn switch(&mut self, before: HashMap<String, u32>, effects: Vec<Effect>) {
+        self.end_slide();
+        let changed: Vec<(String, Option<u32>, u32)> = self
+            .model
+            .shown()
+            .iter()
+            .filter(|(monitor, number)| before.get(*monitor) != Some(number))
+            .map(|(monitor, number)| (monitor.clone(), before.get(monitor).copied(), *number))
+            .collect();
+        let animation = self.config.animation.clone();
+        let motion = match animation.style {
+            SwitchStyle::Slide => Motion::Horizontal,
+            SwitchStyle::SlideVertical => Motion::Vertical,
+            SwitchStyle::Fade => Motion::Fade,
+            SwitchStyle::None => return self.run(effects),
+        };
+        let ([(monitor, old, new)], true) = (changed.as_slice(), animation.duration > 0) else {
+            return self.run(effects);
+        };
+        let Some(bounds) = self.monitor(monitor).map(|m| m.bounds) else {
+            return self.run(effects);
+        };
+        let direction = if old.is_some_and(|old| old > *new) {
+            -1.0
+        } else {
+            1.0
+        };
+        let (mut shows, mut hides, mut rest) = (Vec::new(), Vec::new(), Vec::new());
+        for effect in effects {
+            match effect {
+                Effect::Show(..) => shows.push(effect),
+                Effect::Hide(_) => hides.push(effect),
+                _ => rest.push(effect),
+            }
+        }
+        let ids = |effects: &[Effect]| -> Vec<WindowId> {
+            effects
+                .iter()
+                .filter_map(|e| match e {
+                    Effect::Show(id, _) | Effect::Hide(id) => Some(*id),
+                    _ => None,
+                })
+                .collect()
+        };
+        self.next_slide += 1;
+        let plan = Plan {
+            id: self.next_slide,
+            monitor: bounds,
+            outgoing: ids(&hides),
+            incoming: ids(&shows),
+            motion,
+            direction,
+            duration: Duration::from_millis(animation.duration),
+            easing: animation.easing,
+        };
+        let Some(slide) = Slide::start(plan) else {
+            self.run(shows);
+            self.run(hides);
+            return self.run(rest);
+        };
+        // Shown under the cover, which keeps showing the old workspace until it slides away. The
+        // focus goes to the new workspace at once: typing right after the key lands there.
+        self.run(shows);
+        self.run(rest);
+        // The outgoing windows stay on screen under the cover until the slide is over: hidden,
+        // they would vanish from their thumbnails.
+        self.slide = Some(PendingSlide {
+            id: self.next_slide,
+            slide,
+            hides,
+        });
+    }
+
+    /// Hides what the running slide left on screen, ending the slide if it still plays.
+    fn end_slide(&mut self) {
+        if let Some(pending) = self.slide.take() {
+            pending.slide.cancel();
+            self.run(pending.hides);
+        }
     }
 
     pub fn toggle_special(&mut self, name: &str) {
+        self.end_slide();
         let effects = self.model.toggle_special(name);
         self.run(effects);
     }

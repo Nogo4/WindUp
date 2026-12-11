@@ -28,7 +28,7 @@ pub use notifications::NotificationsConfig;
 pub use paths::default_path;
 pub use shortcuts::ShortcutsConfig;
 pub use time_format::TimeFormat;
-pub use workspaces::{MonitorRef, WorkspacesConfig};
+pub use workspaces::{MonitorRef, SwitchStyle, WorkspacesConfig};
 
 /// One field per component: a component exists only if its section is in the file.
 #[derive(Debug, Default, PartialEq, Deserialize)]

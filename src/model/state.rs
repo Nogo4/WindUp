@@ -63,6 +63,7 @@ impl State {
                 }
             }
             Event::Workspaces(all) => self.workspaces = all.clone(),
+            Event::SlideDone(_) => {}
             // A command, not a fact: `main` runs the binds.
             Event::Shortcut(_) => {}
             // Not kept yet: no component reads them. Each gets a field when one does.

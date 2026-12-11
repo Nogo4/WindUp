@@ -147,6 +147,9 @@ pub enum Event {
 
     /// WindUp's own workspaces, in order. Always the full list, sent when it changes.
     Workspaces(Vec<WorkspaceInfo>),
+    /// A workspace slide played to its end, on its own thread: what waits for it (hiding the
+    /// windows that left) can happen.
+    SlideDone(u64),
 }
 
 impl Event {
@@ -185,7 +188,7 @@ impl Event {
             Event::Notifications(_) | Event::Notification(_) | Event::NotificationRemoved(_) => {
                 Topic::Notifications
             }
-            Event::Workspaces(_) => Topic::Workspaces,
+            Event::Workspaces(_) | Event::SlideDone(_) => Topic::Workspaces,
             Event::Windows(_)
             | Event::WindowCreated(_)
             | Event::WindowDestroyed(_)
