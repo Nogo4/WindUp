@@ -91,12 +91,17 @@ impl WorkspaceManager {
                 self.end_slide();
             }
             Event::WindowShown(info) => {
-                if self.hidden.remove(&info.id).is_some() {
+                if let Some(owned) = self.hidden.remove(&info.id) {
                     // Its application showed it again by itself: it joins what is on screen
                     // rather than being hidden again, which could turn into a fight.
                     log::info!("{:?} showed itself while on a hidden workspace", info.id);
                     self.save_recovery();
                     self.model.remove_window(info.id);
+                    // Its dialogs come back with it: forgotten here, they would stay hidden
+                    // even after WindUp stops.
+                    for window in owned {
+                        window::show(window);
+                    }
                 }
                 self.add_if_managed(info.id);
             }
