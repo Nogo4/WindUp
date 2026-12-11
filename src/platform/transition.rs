@@ -165,6 +165,7 @@ impl Transition {
     /// Covers the monitor with what it shows now: the desktop, `outgoing` and the windows that
     /// stay, in place.
     fn begin(monitor: PixelRect, outgoing: &[WindowId]) -> Option<Self> {
+        let started = Instant::now();
         // Dialogs and palettes are hidden along with their owner: they slide with it.
         let outgoing = &with_owned(outgoing);
         diag!("transition: begin on {monitor:?}");
@@ -180,6 +181,7 @@ impl Transition {
             outgoing: Vec::new(),
             incoming: Vec::new(),
         };
+        let created = started.elapsed();
         // Without them, the cover would hide every other window of the monitor for the slide:
         // the regular workspace under a special one, windows of no workspace.
         let still = staying(monitor, outgoing);
@@ -194,6 +196,7 @@ impl Transition {
         for thumb in &transition.outgoing {
             update(thumb.handle, thumb.rect, 255);
         }
+        let registered = started.elapsed();
         // Over every window, even the foreground one: Windows does not let a process that is not
         // in the foreground put an ordinary window above it (the log showed the active window
         // staying over the cover, then vanishing). Under WindUp's own layers, so the bar stays
@@ -220,6 +223,10 @@ impl Transition {
         // asks, DWM shows it at its next composition. Without this, the incoming windows could
         // flash for a frame before the cover hides them.
         flush();
+        diag!(
+            "transition: cover created {created:?}, thumbnails {registered:?}, on screen {:?}",
+            started.elapsed()
+        );
         diag!(
             "transition: above the cover at the start: {:?}",
             above(cover, monitor)
