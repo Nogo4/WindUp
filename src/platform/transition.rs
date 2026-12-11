@@ -93,6 +93,9 @@ pub struct Plan {
     pub monitor: PixelRect,
     pub outgoing: Vec<WindowId>,
     pub incoming: Vec<WindowId>,
+    /// Incoming windows WindUp makes topmost once the slide is over: the cover stays until they
+    /// are, or the regular windows would show over them for a moment.
+    pub raise: Vec<WindowId>,
     pub motion: Motion,
     /// 1 when going to a higher workspace: the old one leaves to the left (or the top).
     pub direction: f32,
@@ -136,7 +139,7 @@ impl Slide {
                     &thread_cancel,
                 );
                 crate::sources::post([crate::model::Event::SlideDone(plan.id)]);
-                transition.finish();
+                transition.finish(&plan.raise);
             });
         if let Err(e) = spawned {
             log::warn!("transition: {e}");
@@ -298,20 +301,24 @@ impl Transition {
         );
     }
 
-    /// Removes the cover once the outgoing windows are really hidden: `ShowWindowAsync` returns
-    /// at once, and a slow application would show its window again for a moment once the
-    /// cover is gone.
-    fn finish(self) {
+    /// Removes the cover once the outgoing windows are really hidden and the windows to raise
+    /// are topmost: `ShowWindowAsync` returns at once, and a slow application would show its
+    /// window again for a moment once the cover is gone.
+    fn finish(self, raise: &[WindowId]) {
         let started = Instant::now();
         diag!(
             "transition: above the cover at the end: {:?}",
             above(self.cover, self.monitor)
         );
         let leaving = || self.outgoing.iter().filter(|t| t.moves).map(|t| t.window);
-        let settled = || leaving().all(|w| !window::is_visible(window::hwnd(w)));
+        let settled = || {
+            leaving().all(|w| !window::is_visible(window::hwnd(w)))
+                && raise.iter().all(|&w| window::is_topmost(w))
+        };
         if !wait_until(Duration::from_millis(500), self.cover, settled) {
             let late: Vec<String> = leaving()
                 .filter(|w| window::is_visible(window::hwnd(*w)))
+                .chain(raise.iter().copied().filter(|w| !window::is_topmost(*w)))
                 .map(describe)
                 .collect();
             diag!("transition: not settled when the cover goes: {late:?}");

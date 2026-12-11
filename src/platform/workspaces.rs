@@ -36,7 +36,8 @@ pub struct WorkspaceManager {
 struct PendingSlide {
     id: u64,
     slide: Slide,
-    hides: Vec<Effect>,
+    /// Hides and topmost changes, done when the slide is over.
+    later: Vec<Effect>,
 }
 
 impl WorkspaceManager {
@@ -190,82 +191,116 @@ impl WorkspaceManager {
             .filter(|(monitor, number)| before.get(*monitor) != Some(number))
             .map(|(monitor, number)| (monitor.clone(), before.get(monitor).copied(), *number))
             .collect();
-        let animation = self.config.animation.clone();
-        let motion = match animation.style {
-            SwitchStyle::Slide => Motion::Horizontal,
-            SwitchStyle::SlideVertical => Motion::Vertical,
-            SwitchStyle::Fade => Motion::Fade,
-            SwitchStyle::None => return self.run(effects),
-        };
-        let ([(monitor, old, new)], true) = (changed.as_slice(), animation.duration > 0) else {
+        let [(monitor, old, new)] = changed.as_slice() else {
             return self.run(effects);
         };
-        let Some(bounds) = self.monitor(monitor).map(|m| m.bounds) else {
-            return self.run(effects);
-        };
+        // A higher workspace comes from the right (or below), as in Hyprland.
         let direction = if old.is_some_and(|old| old > *new) {
             -1.0
         } else {
             1.0
         };
-        let (mut shows, mut hides, mut rest) = (Vec::new(), Vec::new(), Vec::new());
+        let style = self.config.animation.style;
+        self.animate(&monitor.clone(), style, direction, effects);
+    }
+
+    pub fn toggle_special(&mut self, name: &str) {
+        self.end_slide();
+        let before = self.model.special_shown().clone();
+        let effects = self.model.toggle_special(name);
+        let after = self.model.special_shown();
+        // Opened or closed over one monitor; moved from another monitor, it just jumps.
+        let changed: Vec<&String> = before
+            .keys()
+            .chain(after.keys())
+            .filter(|m| before.get(*m) != after.get(*m))
+            .collect();
+        let [monitor] = changed.as_slice() else {
+            return self.run(effects);
+        };
+        let monitor = (*monitor).clone();
+        // Opening comes down from the top (or in from the left); closing goes back.
+        let direction = if after.contains_key(&monitor) {
+            -1.0
+        } else {
+            1.0
+        };
+        let style = self.config.animation.special;
+        self.animate(&monitor, style, direction, effects);
+    }
+
+    /// Runs the effects of a change on one monitor, animated in `style`. The incoming windows
+    /// are shown under the slide's cover at once, and get the focus; the outgoing ones stay on
+    /// screen until the slide is over, as a hidden window's thumbnail is empty. Topmost changes
+    /// wait for the end too: a window made topmost now would come over the cover.
+    fn animate(&mut self, monitor: &str, style: SwitchStyle, direction: f32, effects: Vec<Effect>) {
+        let motion = match style {
+            SwitchStyle::Slide => Motion::Horizontal,
+            SwitchStyle::SlideVertical => Motion::Vertical,
+            SwitchStyle::Fade => Motion::Fade,
+            SwitchStyle::None => return self.run(effects),
+        };
+        let animation = self.config.animation.clone();
+        let Some(bounds) = self.monitor(monitor).map(|m| m.bounds) else {
+            return self.run(effects);
+        };
+        let (mut now, mut later) = (Vec::new(), Vec::new());
+        let (mut incoming, mut outgoing, mut raise) = (Vec::new(), Vec::new(), Vec::new());
         for effect in effects {
             match effect {
-                Effect::Show(..) => shows.push(effect),
-                Effect::Hide(_) => hides.push(effect),
-                _ => rest.push(effect),
+                Effect::Show(id, _) => {
+                    incoming.push(id);
+                    now.push(effect);
+                }
+                Effect::Hide(id) => {
+                    outgoing.push(id);
+                    later.push(effect);
+                }
+                Effect::Topmost(id, raised) => {
+                    if raised {
+                        raise.push(id);
+                    }
+                    later.push(effect);
+                }
+                Effect::Focus(_) | Effect::FocusMonitor(_) => now.push(effect),
             }
         }
-        let ids = |effects: &[Effect]| -> Vec<WindowId> {
-            effects
-                .iter()
-                .filter_map(|e| match e {
-                    Effect::Show(id, _) | Effect::Hide(id) => Some(*id),
-                    _ => None,
-                })
-                .collect()
-        };
+        // Nothing would move: no cover for an empty workspace going to another empty one.
+        if animation.duration == 0 || (incoming.is_empty() && outgoing.is_empty()) {
+            self.run(now);
+            return self.run(later);
+        }
         self.next_slide += 1;
         let plan = Plan {
             id: self.next_slide,
             monitor: bounds,
-            outgoing: ids(&hides),
-            incoming: ids(&shows),
+            outgoing,
+            incoming,
+            raise,
             motion,
             direction,
             duration: Duration::from_millis(animation.duration),
             easing: animation.easing,
         };
         let Some(slide) = Slide::start(plan) else {
-            self.run(shows);
-            self.run(hides);
-            return self.run(rest);
+            self.run(now);
+            return self.run(later);
         };
-        // Shown under the cover, which keeps showing the old workspace until it slides away. The
-        // focus goes to the new workspace at once: typing right after the key lands there.
-        self.run(shows);
-        self.run(rest);
-        // The outgoing windows stay on screen under the cover until the slide is over: hidden,
-        // they would vanish from their thumbnails.
+        // The focus goes to the new workspace at once: typing right after the key lands there.
+        self.run(now);
         self.slide = Some(PendingSlide {
             id: self.next_slide,
             slide,
-            hides,
+            later,
         });
     }
 
-    /// Hides what the running slide left on screen, ending the slide if it still plays.
+    /// Carries out what the running slide kept for its end, ending the slide if it still plays.
     fn end_slide(&mut self) {
         if let Some(pending) = self.slide.take() {
             pending.slide.cancel();
-            self.run(pending.hides);
+            self.run(pending.later);
         }
-    }
-
-    pub fn toggle_special(&mut self, name: &str) {
-        self.end_slide();
-        let effects = self.model.toggle_special(name);
-        self.run(effects);
     }
 
     fn add_if_managed(&mut self, id: WindowId) {

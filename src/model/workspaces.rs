@@ -435,6 +435,11 @@ impl Workspaces {
         &self.shown
     }
 
+    /// The special workspace open over each monitor, by name.
+    pub fn special_shown(&self) -> &HashMap<MonitorName, String> {
+        &self.special_open
+    }
+
     /// Regular workspaces, monitor by monitor (left to right), in order, for the bars.
     pub fn info(&self) -> Vec<WorkspaceInfo> {
         let mut all: Vec<WorkspaceInfo> = self

@@ -22,6 +22,9 @@ pub struct WorkspacesConfig {
 #[serde(default, deny_unknown_fields)]
 pub struct SwitchAnimation {
     pub style: SwitchStyle,
+    /// How a special workspace opens over the regular one and closes again. `slide-vertical`
+    /// (the default, as in Hyprland) brings it down from the top and takes it back up.
+    pub special: SwitchStyle,
     /// Milliseconds; 0 switches at once.
     pub duration: u64,
     #[serde(deserialize_with = "easing")]
@@ -32,6 +35,7 @@ impl Default for SwitchAnimation {
     fn default() -> Self {
         Self {
             style: SwitchStyle::Slide,
+            special: SwitchStyle::SlideVertical,
             duration: 250,
             easing: Easing::EaseOutCubic,
         }
@@ -116,14 +120,25 @@ mod tests {
         let loaded = parse("[workspaces]\n");
         let animation = loaded.config.workspaces.unwrap().animation;
         assert_eq!(animation.style, SwitchStyle::Slide);
+        assert_eq!(animation.special, SwitchStyle::SlideVertical);
         let loaded = parse(
-            "[workspaces.animation]\nstyle = \"slide-vertical\"\nduration = 300\neasing = \"linear\"\n",
+            "[workspaces.animation]\nstyle = \"slide-vertical\"\nspecial = \"fade\"\nduration = 300\neasing = \"linear\"\n",
         );
         assert!(loaded.errors.is_empty(), "{:?}", loaded.errors);
         let animation = loaded.config.workspaces.unwrap().animation;
         assert_eq!(
-            (animation.style, animation.duration, animation.easing),
-            (SwitchStyle::SlideVertical, 300, Easing::Linear)
+            (
+                animation.style,
+                animation.special,
+                animation.duration,
+                animation.easing
+            ),
+            (
+                SwitchStyle::SlideVertical,
+                SwitchStyle::Fade,
+                300,
+                Easing::Linear
+            )
         );
     }
 
