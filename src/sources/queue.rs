@@ -4,8 +4,9 @@
 //! here and post a wake-up message to the loop thread, which drains the queue when that
 //! message comes out of `GetMessageW`.
 //!
-//! The wake-up is a thread message: it would be lost if a modal loop (message box, window
-//! drag) ran on the loop thread, which WindUp never does.
+//! The wake-up is a thread message: a message loop that is not ours running on the loop thread
+//! (`ShellExecuteW` runs one) takes it and drops it. The loop therefore also drains whenever
+//! events are waiting, on any message, so the periodic timers recover a lost wake-up.
 
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, MutexGuard};
@@ -44,6 +45,13 @@ pub fn push(events: impl IntoIterator<Item = Event>) {
 /// Whether this message is the wake-up call, meaning `drain` has events.
 pub fn is_wake(msg: &MSG) -> bool {
     msg.hwnd.is_invalid() && msg.message == WM_WAKE
+}
+
+/// Whether events are waiting. The loop also drains on any other message when they are: a
+/// wake-up taken by a message loop that is not ours (a shell call, a system dialog) would
+/// otherwise leave the queue full forever, as `push` only wakes the loop when it was empty.
+pub fn has_pending() -> bool {
+    !pending().is_empty()
 }
 
 pub fn drain() -> Vec<Event> {

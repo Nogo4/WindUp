@@ -170,7 +170,7 @@ impl Sources {
         if let Some(poller) = &self.poller {
             poller.translate(msg).into_iter().for_each(&mut emit);
         }
-        if queue::is_wake(msg) {
+        if queue::is_wake(msg) || queue::has_pending() {
             for event in queue::drain() {
                 if event == Event::TimeChanged
                     && let Some(timer) = &self.timer
