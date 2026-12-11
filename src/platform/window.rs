@@ -5,7 +5,8 @@ use std::ffi::c_void;
 
 use windows::Win32::Foundation::{HWND, LPARAM, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{
-    DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute,
+    DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DWMWA_TRANSITIONS_FORCEDISABLED,
+    DwmGetWindowAttribute, DwmSetWindowAttribute,
 };
 use windows::Win32::System::Threading::GetCurrentProcessId;
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -285,6 +286,25 @@ pub fn hide(id: WindowId) {
 pub fn show(id: WindowId) {
     if !unsafe { ShowWindowAsync(hwnd(id), SW_SHOWNA) }.as_bool() {
         log::warn!("showing {id:?} failed");
+    }
+}
+
+/// Turns DWM's own show and hide animations (fade and zoom) on or off for the window. They
+/// play after the window is reported hidden: removed at that point, the slide's cover revealed
+/// the old windows popping back in place to fade out. Windows accepts it on another process's
+/// window.
+pub fn set_transitions(id: WindowId, enabled: bool) {
+    let disabled = BOOL::from(!enabled);
+    let set = unsafe {
+        DwmSetWindowAttribute(
+            hwnd(id),
+            DWMWA_TRANSITIONS_FORCEDISABLED,
+            &disabled as *const BOOL as *const c_void,
+            size_of::<BOOL>() as u32,
+        )
+    };
+    if let Err(e) = set {
+        log::debug!("transitions of {id:?}: {e}");
     }
 }
 

@@ -7,7 +7,9 @@ use std::time::Duration;
 
 use super::transition::{Motion, Plan, Slide};
 use crate::config::{MonitorRef, SwitchStyle, WorkspacesConfig};
-use crate::model::{Effect, Event, Monitor, Rule, Target, WindowId, WorkspaceInfo, Workspaces};
+use crate::model::{
+    Effect, Event, Monitor, Rule, Target, WindowId, WindowInfo, WorkspaceInfo, Workspaces,
+};
 
 use super::recovery::{self, Change, Entry};
 use super::{display, window};
@@ -21,6 +23,8 @@ pub struct WorkspaceManager {
     hidden: HashMap<WindowId, Vec<WindowId>>,
     /// Made topmost by WindUp (special workspace).
     topmost: HashSet<WindowId>,
+    /// Shown or hidden by WindUp without DWM's animation, until Windows reports it done.
+    quiet: HashSet<WindowId>,
     /// The focus WindUp just gave the desktop, not a click from the user on it.
     desktop_focus_expected: bool,
     last_info: Vec<WorkspaceInfo>,
@@ -45,6 +49,7 @@ impl WorkspaceManager {
             monitors: Vec::new(),
             hidden: HashMap::new(),
             topmost: HashSet::new(),
+            quiet: HashSet::new(),
             desktop_focus_expected: false,
             last_info: Vec::new(),
             slide: None,
@@ -74,6 +79,12 @@ impl WorkspaceManager {
     }
 
     pub fn on_event(&mut self, event: &Event) {
+        // The change WindUp made is done: the application's own shows and hides animate again.
+        if let Event::WindowShown(WindowInfo { id, .. }) | Event::WindowHidden(id) = event
+            && self.quiet.remove(id)
+        {
+            window::set_transitions(*id, true);
+        }
         match event {
             Event::Displays(monitors) => self.set_monitors(monitors.clone()),
             Event::SlideDone(id) if self.slide.as_ref().is_some_and(|s| s.id == *id) => {
@@ -96,6 +107,7 @@ impl WorkspaceManager {
             }
             Event::WindowDestroyed(id) => {
                 self.hidden.remove(id);
+                self.quiet.remove(id);
                 self.topmost.remove(id);
                 self.model.remove_window(*id);
                 self.save_recovery();
@@ -325,6 +337,7 @@ impl WorkspaceManager {
         // Written before hiding: a crash right after must still find the window.
         self.save_recovery();
         for window in owned.into_iter().chain([id]) {
+            self.quietly(window, false);
             window::hide(window);
         }
     }
@@ -344,7 +357,16 @@ impl WorkspaceManager {
             window::move_to_monitor(id, from.work_area, to.work_area);
         }
         for window in [id].into_iter().chain(owned.unwrap_or_default()) {
+            self.quietly(window, true);
             window::show(window);
+        }
+    }
+
+    /// Turns DWM's animation off for a window WindUp is about to show or hide, if its
+    /// visibility really changes: otherwise no event would come to turn it on again.
+    fn quietly(&mut self, window: WindowId, showing: bool) {
+        if window::is_visible(window::hwnd(window)) != showing && self.quiet.insert(window) {
+            window::set_transitions(window, false);
         }
     }
 
@@ -378,6 +400,9 @@ impl Drop for WorkspaceManager {
             for window in [id].into_iter().chain(owned) {
                 window::show(window);
             }
+        }
+        for id in std::mem::take(&mut self.quiet) {
+            window::set_transitions(id, true);
         }
         recovery::save(&[]);
         log::info!("workspaces: every hidden window shown again");
