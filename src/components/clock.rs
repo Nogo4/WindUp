@@ -53,6 +53,7 @@ impl Clock {
             name: "clock".into(),
             position: config.position,
             margin: config.margin,
+            offset: [0.0, 0.0],
             width: config.width,
             height: config.height,
             entrance: Some(Entrance {

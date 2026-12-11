@@ -79,6 +79,7 @@ impl Bar {
                 Edge::Bottom => Position::BottomCenter,
             },
             margin: config.margin,
+            offset: [0.0, 0.0],
             width: Length::Fixed(size.width),
             height: Length::Fixed(size.height),
             entrance: Some(Entrance {

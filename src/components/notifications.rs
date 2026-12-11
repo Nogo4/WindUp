@@ -94,6 +94,7 @@ impl Notifications {
             name: "notifications".into(),
             position: config.position,
             margin: config.margin,
+            offset: [0.0, 0.0],
             width: config.width,
             height: config.height,
             // The layer is empty when it appears: each notification would need its own.

@@ -96,6 +96,8 @@ pub struct Component {
     pub position: Position,
     /// Between the component and the screen edges it is placed against.
     pub margin: f32,
+    /// Moves the layer from where `position` puts it, in DIPs: x to the right, y down.
+    pub offset: [f32; 2],
     pub width: Length,
     pub height: Length,
     pub entrance: Option<Entrance>,
@@ -158,8 +160,8 @@ impl Component {
             screen.y + screen.height - height
         };
         Rect {
-            x,
-            y,
+            x: x + self.offset[0],
+            y: y + self.offset[1],
             width: size.width,
             height,
         }
@@ -243,6 +245,7 @@ mod tests {
             name: "blank".into(),
             position,
             margin: 10.0,
+            offset: [0.0, 0.0],
             width: Length::Fixed(64.0),
             height: Length::Fixed(30.0),
             entrance: Some(Entrance {
@@ -287,6 +290,15 @@ mod tests {
                 "{position:?}"
             );
         }
+    }
+
+    #[test]
+    fn offset_moves_the_layer() {
+        let mut component = at(Position::BottomRight);
+        let before = component.bounds(SCREEN);
+        component.offset = [-70.0, 5.0];
+        let after = component.bounds(SCREEN);
+        assert_eq!((after.x, after.y), (before.x - 70.0, before.y + 5.0));
     }
 
     #[test]

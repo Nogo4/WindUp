@@ -383,6 +383,7 @@ mod tests {
             name: "minutes".into(),
             position: Position::TopLeft,
             margin: 0.0,
+            offset: [0.0, 0.0],
             width: Length::Auto,
             height: Length::Auto,
             entrance: None,
