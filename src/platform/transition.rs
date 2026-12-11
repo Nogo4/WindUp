@@ -30,11 +30,34 @@ use super::window;
 use crate::model::{PixelRect, WindowId};
 use crate::render::Easing;
 
-/// What a slide did, at debug level: which windows had no thumbnail, which stayed over the cover.
+/// TEMPORARY diagnostic (windows vanishing during the slide, 2026-12-11): every transition is
+/// written to `%LOCALAPPDATA%\windup\transition.log`, so it can be read after the user tries,
+/// without asking them to copy logs. Remove once the slide is right.
 macro_rules! diag {
     ($($arg:tt)*) => {
-        log::debug!($($arg)*)
+        diag_line(format!($($arg)*))
     };
+}
+
+fn diag_line(line: String) {
+    use std::io::Write;
+    log::debug!("{line}");
+    let Some(base) = std::env::var_os("LOCALAPPDATA") else {
+        return;
+    };
+    let path = std::path::PathBuf::from(base)
+        .join("windup")
+        .join("transition.log");
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() % 1_000_000);
+    if let Ok(mut file) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+    {
+        let _ = writeln!(file, "{stamp:>6} {line}");
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -349,10 +372,6 @@ impl Transition {
     /// Diagnostic (window popping): which windows got a thumbnail, and which visible windows
     /// of the monitor the cover hides without one.
     fn report(&self, what: &str, monitor: PixelRect, asked: &[WindowId], got: &[Thumb]) {
-        // It walks every window: only when asked for, as it delays the slide.
-        if !log::log_enabled!(log::Level::Debug) {
-            return;
-        }
         let missing: Vec<String> = asked
             .iter()
             .filter(|id| !got.iter().any(|t| t.window == **id))
