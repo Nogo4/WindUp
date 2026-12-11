@@ -70,6 +70,9 @@ pub enum Motion {
 struct Thumb {
     window: WindowId,
     handle: isize,
+    /// Slides with its workspace; false for the windows that stay (the regular workspace under
+    /// a special one, windows of no workspace), shown in place.
+    moves: bool,
     /// Where the window is, relative to the monitor's top-left corner.
     rect: RECT,
 }
@@ -156,7 +159,8 @@ impl Slide {
 }
 
 impl Transition {
-    /// Covers the monitor with what it shows now: the desktop and `outgoing`, in place.
+    /// Covers the monitor with what it shows now: the desktop, `outgoing` and the windows that
+    /// stay, in place.
     fn begin(monitor: PixelRect, outgoing: &[WindowId]) -> Option<Self> {
         // Dialogs and palettes are hidden along with their owner: they slide with it.
         let outgoing = &with_owned(outgoing);
@@ -173,8 +177,17 @@ impl Transition {
             outgoing: Vec::new(),
             incoming: Vec::new(),
         };
-        transition.outgoing = transition.thumbnails(monitor, outgoing);
-        transition.report("outgoing", monitor, outgoing, &transition.outgoing);
+        // Without them, the cover would hide every other window of the monitor for the slide:
+        // the regular workspace under a special one, windows of no workspace.
+        let still = staying(monitor, outgoing);
+        let mut shown = outgoing.clone();
+        shown.extend(&still);
+        transition.outgoing = transition.thumbnails(monitor, &shown, outgoing);
+        transition.report("outgoing", outgoing, &transition.outgoing);
+        diag!(
+            "transition: staying: {:?}",
+            still.iter().map(|w| describe(*w)).collect::<Vec<_>>()
+        );
         for thumb in &transition.outgoing {
             update(thumb.handle, thumb.rect, 255);
         }
@@ -223,14 +236,32 @@ impl Transition {
                 .all(|&id| window::is_visible(window::hwnd(id)))
         });
         let incoming = &with_owned(incoming);
-        self.incoming = self.thumbnails(monitor, incoming);
+        self.incoming = self.thumbnails(monitor, incoming, incoming);
+        self.restack_topmost();
         // A couple of compositions for the applications to paint.
         for _ in 0..2 {
             flush();
             pump(self.cover);
         }
-        self.report("incoming", monitor, incoming, &self.incoming);
+        self.report("incoming", incoming, &self.incoming);
         diag!("transition: incoming ready in {:?}", started.elapsed());
+    }
+
+    /// Registered last, the incoming thumbnails are drawn over everything, but the topmost
+    /// windows that stay (an open special workspace, a picture-in-picture) are over them on
+    /// screen: registered again, they come back on top.
+    fn restack_topmost(&mut self) {
+        for thumb in self.outgoing.iter_mut() {
+            if thumb.moves || !window::is_topmost(thumb.window) {
+                continue;
+            }
+            let again = unsafe { DwmRegisterThumbnail(self.cover, window::hwnd(thumb.window)) };
+            if let Ok(handle) = again {
+                let _ = unsafe { DwmUnregisterThumbnail(thumb.handle) };
+                thumb.handle = handle;
+                update(handle, thumb.rect, 255);
+            }
+        }
     }
 
     /// Plays the animation to its end. `direction` is 1 when going to a higher workspace: the
@@ -276,19 +307,14 @@ impl Transition {
             "transition: above the cover at the end: {:?}",
             above(self.cover, self.monitor)
         );
-        let hidden = wait_until(Duration::from_millis(500), self.cover, || {
-            self.outgoing
-                .iter()
-                .all(|t| !window::is_visible(window::hwnd(t.window)))
-        });
-        if !hidden {
-            let still: Vec<String> = self
-                .outgoing
-                .iter()
-                .filter(|t| window::is_visible(window::hwnd(t.window)))
-                .map(|t| describe(t.window))
+        let leaving = || self.outgoing.iter().filter(|t| t.moves).map(|t| t.window);
+        let settled = || leaving().all(|w| !window::is_visible(window::hwnd(w)));
+        if !wait_until(Duration::from_millis(500), self.cover, settled) {
+            let late: Vec<String> = leaving()
+                .filter(|w| window::is_visible(window::hwnd(*w)))
+                .map(describe)
                 .collect();
-            diag!("transition: still visible when the cover goes: {still:?}");
+            diag!("transition: not settled when the cover goes: {late:?}");
         }
         // The composition that drops them, before the one that drops the cover.
         flush();
@@ -320,7 +346,8 @@ impl Transition {
             Motion::Fade => (((1.0 - p) * 255.0) as u8, (p * 255.0) as u8),
             _ => (255, 255),
         };
-        for thumb in &self.outgoing {
+        // The windows that stay were placed once, at the start.
+        for thumb in self.outgoing.iter().filter(|t| t.moves) {
             update(
                 thumb.handle,
                 shift(thumb.rect, -direction * span * p),
@@ -337,8 +364,13 @@ impl Transition {
     }
 
     /// Thumbnails of the windows in their z-order, the bottom one first: DWM draws the
-    /// thumbnails registered later over the earlier ones.
-    fn thumbnails(&self, monitor: PixelRect, windows: &[WindowId]) -> Vec<Thumb> {
+    /// thumbnails registered later over the earlier ones. Those in `moving` slide.
+    fn thumbnails(
+        &self,
+        monitor: PixelRect,
+        windows: &[WindowId],
+        moving: &[WindowId],
+    ) -> Vec<Thumb> {
         let mut ordered: Vec<WindowId> = window::top_level_windows()
             .into_iter()
             .map(window::id)
@@ -363,15 +395,15 @@ impl Transition {
                 Some(Thumb {
                     window: id,
                     handle,
+                    moves: moving.contains(&id),
                     rect,
                 })
             })
             .collect()
     }
 
-    /// Diagnostic (window popping): which windows got a thumbnail, and which visible windows
-    /// of the monitor the cover hides without one.
-    fn report(&self, what: &str, monitor: PixelRect, asked: &[WindowId], got: &[Thumb]) {
+    /// Diagnostic (window popping): which windows that move got no thumbnail.
+    fn report(&self, what: &str, asked: &[WindowId], got: &[Thumb]) {
         let missing: Vec<String> = asked
             .iter()
             .filter(|id| !got.iter().any(|t| t.window == **id))
@@ -380,27 +412,32 @@ impl Transition {
         diag!(
             "transition: {what}: {} asked, {} thumbnails, without: {missing:?}",
             asked.len(),
-            got.len()
+            got.iter().filter(|t| t.moves).count()
         );
-        if what == "outgoing" {
-            let covered: Vec<String> = window::top_level_windows()
-                .into_iter()
-                .filter(|&w| window::is_visible(w) && w != self.cover)
-                .map(window::id)
-                .filter(|id| !asked.contains(id) && !window::is_minimized(*id))
-                .filter(|id| {
-                    window::outer_bounds(*id).is_some_and(|b| {
-                        b.left < monitor.right
-                            && b.right > monitor.left
-                            && b.top < monitor.bottom
-                            && b.bottom > monitor.top
-                    })
-                })
-                .map(describe)
-                .collect();
-            diag!("transition: other visible windows on the monitor: {covered:?}");
-        }
     }
+}
+
+/// The visible windows of the monitor that do not move: neither the desktop (its own
+/// thumbnail), nor cloaked ones (other virtual desktops, suspended apps), nor windows only
+/// touching the monitor (a maximized window spills a few invisible pixels onto its
+/// neighbour). WindUp's own windows (bar, cover) are never listed.
+fn staying(monitor: PixelRect, moving: &[WindowId]) -> Vec<WindowId> {
+    let shell = unsafe { GetShellWindow() };
+    window::top_level_windows()
+        .into_iter()
+        .filter(|&w| w != shell && window::is_visible(w) && !window::is_cloaked(w))
+        .filter(|&w| !matches!(window::info(w).class.as_str(), "Progman" | "WorkerW"))
+        .map(window::id)
+        .filter(|id| !moving.contains(id) && !window::is_minimized(*id))
+        .filter(|&id| {
+            window::bounds(window::hwnd(id)).is_some_and(|b| {
+                b.left < monitor.right
+                    && b.right > monitor.left
+                    && b.top < monitor.bottom
+                    && b.bottom > monitor.top
+            })
+        })
+        .collect()
 }
 
 impl Drop for Transition {

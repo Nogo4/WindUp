@@ -135,7 +135,7 @@ pub fn is_task_window(hwnd: HWND) -> bool {
 
 /// Windows 10+ keeps the windows of other virtual desktops and suspended Store apps "visible"
 /// but cloaked.
-fn is_cloaked(hwnd: HWND) -> bool {
+pub fn is_cloaked(hwnd: HWND) -> bool {
     let mut cloaked = 0u32;
     let read = unsafe {
         DwmGetWindowAttribute(
