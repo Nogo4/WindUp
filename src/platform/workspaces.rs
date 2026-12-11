@@ -105,7 +105,20 @@ impl WorkspaceManager {
                 }
                 self.add_if_managed(info.id);
             }
-            Event::WindowTitleChanged(id, _) => self.add_if_managed(*id),
+            // Chromium and Electron windows are shown, named and focused while still cloaked
+            // (until their first paint), so none of those events can take them in: uncloaking
+            // is the first moment they qualify. Missing it left a new window out of every
+            // workspace, on screen whatever was switched.
+            Event::WindowTitleChanged(id, _) | Event::WindowUncloaked(id) => {
+                self.add_if_managed(*id)
+            }
+            // The bar's list is rescanned periodically: any window it shows that the events
+            // above missed joins a workspace anyway, so the two never disagree for long.
+            Event::Tasks(tasks) => {
+                for task in tasks {
+                    self.add_if_managed(task.window);
+                }
+            }
             // Hidden by its application, unless WindUp did it.
             Event::WindowHidden(id) if !self.hidden.contains_key(id) => {
                 self.model.remove_window(*id)
