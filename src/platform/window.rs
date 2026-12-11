@@ -10,12 +10,12 @@ use windows::Win32::Graphics::Dwm::{
 use windows::Win32::System::Threading::GetCurrentProcessId;
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GA_ROOT, GW_OWNER, GWL_EXSTYLE, GetAncestor, GetClassNameW, GetForegroundWindow,
-    GetShellWindow, GetWindow, GetWindowLongPtrW, GetWindowRect, GetWindowTextLengthW,
-    GetWindowTextW, GetWindowThreadProcessId, HWND_NOTOPMOST, HWND_TOPMOST, IsIconic, IsWindow,
-    IsWindowVisible, IsZoomed, SW_HIDE, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, SW_SHOWNA,
-    SW_SHOWNOACTIVATE, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER,
-    SWP_NOSIZE, SWP_NOZORDER, SetForegroundWindow, SetWindowPos, ShowWindow, ShowWindowAsync,
-    WS_EX_APPWINDOW, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    GetShellWindow, GetWindow, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId,
+    HWND_NOTOPMOST, HWND_TOPMOST, InternalGetWindowText, IsIconic, IsWindow, IsWindowVisible,
+    IsZoomed, SW_HIDE, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, SW_SHOWNA, SW_SHOWNOACTIVATE,
+    SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER,
+    SetForegroundWindow, SetWindowPos, ShowWindow, ShowWindowAsync, WS_EX_APPWINDOW,
+    WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
 };
 use windows::core::BOOL;
 
@@ -72,16 +72,20 @@ pub fn info(hwnd: HWND) -> WindowInfo {
     }
 }
 
-/// For another process's window, GetWindowTextW reads the text Windows keeps for it instead of
-/// sending WM_GETTEXT, so a frozen application cannot block us.
+/// The text Windows keeps for the window, read without sending it any message.
+/// `GetWindowTextW` would send WM_GETTEXT to a window of WindUp's own process: from another
+/// thread, it waits for the thread owning the window, and the slide thread reading the bar's
+/// layers while the loop thread waited for the slide deadlocked until a timeout.
 pub fn title(hwnd: HWND) -> String {
-    let len = unsafe { GetWindowTextLengthW(hwnd) };
-    if len <= 0 {
-        return String::new();
+    // No length function that sends nothing: grow until the text fits.
+    let mut text = vec![0u16; 256];
+    loop {
+        let copied = unsafe { InternalGetWindowText(hwnd, &mut text) }.max(0) as usize;
+        if copied + 1 < text.len() || text.len() >= 1 << 15 {
+            return String::from_utf16_lossy(&text[..copied]);
+        }
+        text.resize(text.len() * 2, 0);
     }
-    let mut text = vec![0u16; len as usize + 1];
-    let copied = unsafe { GetWindowTextW(hwnd, &mut text) };
-    String::from_utf16_lossy(&text[..copied.max(0) as usize])
 }
 
 fn class(hwnd: HWND) -> String {
