@@ -25,6 +25,8 @@ fn main() -> anyhow::Result<()> {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
 
     let args = cli::parse(std::env::args().skip(1))?;
+    // Before touching any window or the taskbar.
+    let _instance = platform::instance::SingleInstance::acquire()?;
     let path = match args.config {
         Some(path) => path,
         None => config::default_path()?,
