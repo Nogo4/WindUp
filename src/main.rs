@@ -13,10 +13,11 @@ use components::bar::Bar;
 use components::clock::Clock;
 use components::notifications::Notifications;
 use config::{Bind, BindAction, Config};
-use model::{Event, ImageStore, Shortcut, Topic};
+use model::{Event, ImageStore, Shortcut, Target, Topic};
 use platform::taskbar::Taskbar;
 use platform::workspaces::WorkspaceManager;
 use platform::{display, message_loop};
+use render::Rect;
 use render::dcomp::DCompBackend;
 use sources::{Sources, SwallowedShortcuts};
 
@@ -49,8 +50,15 @@ fn main() -> anyhow::Result<()> {
     let images = ImageStore::default();
     let mut app = App::new(Box::new(DCompBackend::new(scale, images.clone())?));
     if let Some(bar) = config.bar {
-        let bar = Bar::component(bar, screen);
-        app.mount(bar, screen)?;
+        for monitor in bar_monitors(&bar.monitors) {
+            let area = Rect {
+                x: monitor.bounds.left as f32 / scale,
+                y: monitor.bounds.top as f32 / scale,
+                width: (monitor.bounds.right - monitor.bounds.left) as f32 / scale,
+                height: (monitor.bounds.bottom - monitor.bounds.top) as f32 / scale,
+            };
+            app.mount(Bar::component(bar.clone(), area, &monitor.name), area)?;
+        }
     }
     if let Some(clock) = config.clock {
         let clock = Clock::component(clock, app.backend())?;
@@ -140,7 +148,7 @@ fn main() -> anyhow::Result<()> {
             }
         });
         for action in app.pointer_input() {
-            perform(action, &sources);
+            perform(action, &sources, workspaces.as_mut());
         }
         if let Some(info) = workspaces.as_mut().and_then(WorkspaceManager::changed_info) {
             app.handle(info);
@@ -184,7 +192,7 @@ fn run_binds(binds: &[Bind], shortcut: Shortcut, mut workspaces: Option<&mut Wor
 }
 
 /// Carries out what a component asked for.
-fn perform(action: Action, sources: &Sources) {
+fn perform(action: Action, sources: &Sources, workspaces: Option<&mut WorkspaceManager>) {
     use platform::window;
     use sources::TasksCommand;
 
@@ -197,6 +205,29 @@ fn perform(action: Action, sources: &Sources) {
         Action::Pin(app) => sources.tasks(TasksCommand::Pin(app)),
         Action::Unpin(app) => sources.tasks(TasksCommand::Unpin(app)),
         Action::MovePin { from, to } => sources.tasks(TasksCommand::Move { from, to }),
+        Action::Workspace { monitor, number } => {
+            if let Some(workspaces) = workspaces {
+                workspaces.workspace_on(&monitor, Target::Number(number));
+            }
+        }
     }
 }
 
+/// The monitors `[bar] monitors` names, left to right; every monitor when it names none.
+fn bar_monitors(wanted: &[config::MonitorRef]) -> Vec<model::Monitor> {
+    let monitors = display::monitors_left_to_right();
+    if wanted.is_empty() {
+        return monitors;
+    }
+    monitors
+        .iter()
+        .enumerate()
+        .filter(|(i, monitor)| {
+            wanted.iter().any(|w| match w {
+                config::MonitorRef::Index(n) => *n as usize == i + 1,
+                config::MonitorRef::Name(name) => *name == monitor.name,
+            })
+        })
+        .map(|(_, monitor)| monitor.clone())
+        .collect()
+}

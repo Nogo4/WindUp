@@ -17,7 +17,7 @@ use serde::Deserialize;
 
 pub use bar::{
     BarConfig, FontOverride, Indicator, MenuConfig, ModuleKind, MultiWindow, StackClick,
-    StyleOverride, TasksConfig, TooltipConfig,
+    StyleOverride, TasksConfig, TooltipConfig, WorkspacesModuleConfig,
 };
 pub use binds::{Bind, BindAction};
 pub use clock::ClockConfig;

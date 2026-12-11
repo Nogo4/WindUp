@@ -3,6 +3,7 @@
 
 mod style;
 mod tasks;
+mod workspaces;
 
 use std::collections::HashSet;
 use std::time::Duration;
@@ -35,8 +36,8 @@ pub struct Bar {
 }
 
 impl Bar {
-    /// `screen` is the monitor the bar spans, in DIPs.
-    pub fn component(config: BarConfig, screen: Rect) -> Component {
+    /// `screen` is the monitor the bar spans, in DIPs; `monitor` its device name.
+    pub fn component(config: BarConfig, screen: Rect, monitor: &str) -> Component {
         let size = Size {
             width: (screen.width - 2.0 * config.margin).max(0.0),
             height: config.height,
@@ -48,7 +49,7 @@ impl Bar {
             (RIGHT, &config.right),
         ] {
             for &kind in kinds {
-                slots[slot].push(module(kind, &config));
+                slots[slot].push(module(kind, &config, monitor));
             }
         }
         let topics: HashSet<Topic> = slots
@@ -142,13 +143,18 @@ impl Bar {
     }
 }
 
-fn module(kind: ModuleKind, config: &BarConfig) -> Box<dyn Widget> {
+fn module(kind: ModuleKind, config: &BarConfig, monitor: &str) -> Box<dyn Widget> {
     match kind {
         ModuleKind::Tasks => Box::new(tasks::Tasks::new(
             &config.tasks,
             Style::resolve(config, &config.tasks.style()),
             MenuStyle::resolve(&config.menu, config),
             TooltipStyle::resolve(&config.tooltip, config),
+        )),
+        ModuleKind::Workspaces => Box::new(workspaces::Workspaces::new(
+            &config.workspaces,
+            Style::resolve(config, &config.workspaces.style()),
+            monitor,
         )),
     }
 }
@@ -270,7 +276,7 @@ mod tests {
     };
 
     fn bar(config: BarConfig) -> Component {
-        Bar::component(config, SCREEN)
+        Bar::component(config, SCREEN, "A")
     }
 
     /// A module of a fixed width that shows nothing.

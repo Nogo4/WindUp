@@ -74,6 +74,11 @@ pub enum Action {
         from: usize,
         to: usize,
     },
+    /// Show a workspace of this monitor.
+    Workspace {
+        monitor: String,
+        number: u32,
+    },
 }
 
 /// A slide in from the edge the component is placed against, played once when it appears.

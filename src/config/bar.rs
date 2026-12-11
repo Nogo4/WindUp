@@ -5,6 +5,7 @@
 use serde::Deserialize;
 
 use super::Edge;
+use super::MonitorRef;
 use super::clock::{AnimationConfig, FontConfig};
 use super::validate::{
     hex_color, non_negative, optional_font_weight, optional_hex_color, optional_non_negative,
@@ -17,11 +18,14 @@ use crate::render::{Color, Easing};
 #[serde(rename_all = "kebab-case")]
 pub enum ModuleKind {
     Tasks,
+    Workspaces,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct BarConfig {
+    /// The monitors that get a bar (1 = leftmost, or a device name); empty: every monitor.
+    pub monitors: Vec<MonitorRef>,
     pub edge: Edge,
     #[serde(deserialize_with = "positive")]
     pub height: f32,
@@ -52,6 +56,7 @@ pub struct BarConfig {
     pub center: Vec<ModuleKind>,
     pub right: Vec<ModuleKind>,
     pub tasks: TasksConfig,
+    pub workspaces: WorkspacesModuleConfig,
     pub menu: MenuConfig,
     pub tooltip: TooltipConfig,
     pub animation: AnimationConfig,
@@ -60,6 +65,7 @@ pub struct BarConfig {
 impl Default for BarConfig {
     fn default() -> Self {
         Self {
+            monitors: Vec::new(),
             edge: Edge::Bottom,
             height: 48.0,
             margin: 0.0,
@@ -79,6 +85,7 @@ impl Default for BarConfig {
             center: vec![ModuleKind::Tasks],
             right: Vec::new(),
             tasks: TasksConfig::default(),
+            workspaces: WorkspacesModuleConfig::default(),
             menu: MenuConfig::default(),
             tooltip: TooltipConfig::default(),
             animation: AnimationConfig::default(),
@@ -330,6 +337,33 @@ popup_config! {
         padding: f32 = 10.0,
         #[serde(deserialize_with = "positive")]
         max_width: f32 = 320.0,
+    }
+}
+
+module_config! {
+    /// `[bar.workspaces]`: one button per existing workspace (needs `[workspaces]`).
+    WorkspacesModuleConfig {
+        #[serde(deserialize_with = "positive")]
+        button_width: f32 = 28.0,
+        /// Between two buttons.
+        #[serde(deserialize_with = "non_negative")]
+        gap: f32 = 4.0,
+        #[serde(deserialize_with = "non_negative")]
+        button_radius: f32 = 6.0,
+        /// Behind the workspace shown on the focused monitor.
+        #[serde(deserialize_with = "hex_color")]
+        active: Color = Color::rgba(0xff, 0xff, 0xff, 0.18),
+        /// Behind a workspace shown on another monitor.
+        #[serde(deserialize_with = "hex_color")]
+        shown: Color = Color::rgba(0xff, 0xff, 0xff, 0.07),
+        /// Behind a hidden workspace where a window asked for attention.
+        #[serde(deserialize_with = "hex_color")]
+        urgent: Color = Color::rgba(0xf3, 0x8b, 0xa8, 0.45),
+        /// Behind the button under the pointer.
+        #[serde(deserialize_with = "hex_color")]
+        hover: Color = Color::rgba(0xff, 0xff, 0xff, 0.1),
+        /// Text of each workspace instead of its number: the first is workspace 1's.
+        labels: Vec<String> = Vec::new(),
     }
 }
 

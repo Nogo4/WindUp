@@ -10,6 +10,8 @@ struct Mounted {
     layer: LayerId,
     /// Where its layer is, in screen DIPs.
     bounds: Rect,
+    /// The monitor it is on, in DIPs: its popups stay within it.
+    screen: Rect,
 }
 
 /// A popup on screen: its layer, and where its box is in that layer.
@@ -24,7 +26,7 @@ pub struct App {
     state: State,
     backend: Box<dyn Backend>,
     mounted: Vec<Mounted>,
-    /// The monitor components are placed on, in DIPs: popups stay within it.
+    /// The monitor of the component whose popup opens, in DIPs: popups stay within it.
     screen: Rect,
     menu: Option<Shown<MenuView>>,
     tooltip: Option<Shown<TooltipView>>,
@@ -66,6 +68,7 @@ impl App {
             component,
             layer,
             bounds,
+            screen,
         });
         Ok(())
     }
@@ -110,6 +113,8 @@ impl App {
             let mounted = &mut self.mounted[index];
             let response = mounted.component.pointer(input);
             let bounds = mounted.bounds;
+            // With a bar per monitor, its menus and tooltips open on its own monitor.
+            self.screen = mounted.screen;
             // Drawn once after the whole batch: mouse moves come several at a time.
             if response.redraw && !dirty.contains(&index) {
                 dirty.push(index);

@@ -116,6 +116,12 @@ impl WorkspaceManager {
         self.run(effects);
     }
 
+    /// A click in the bar of `monitor`.
+    pub fn workspace_on(&mut self, monitor: &str, target: Target) {
+        let effects = self.model.workspace_on(monitor, target);
+        self.run(effects);
+    }
+
     pub fn move_to_workspace(&mut self, target: Target, follow: bool) {
         let effects = self.model.move_to_workspace(target, follow);
         self.run(effects);
