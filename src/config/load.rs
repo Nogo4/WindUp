@@ -62,6 +62,16 @@ pub fn parse(text: &str) -> Loaded {
                         .collect()
                 })
                 .unwrap_or_default(),
+            // Same for widgets: a mistake in one leaves the others on screen.
+            widgets: table
+                .get("widgets")
+                .and_then(toml::Value::as_array)
+                .map(|list| {
+                    list.iter()
+                        .filter_map(|widget| widget.clone().try_into().ok())
+                        .collect()
+                })
+                .unwrap_or_default(),
         },
         // Not even valid TOML: nothing can be trusted.
         Err(_) => Config::default(),

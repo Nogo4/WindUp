@@ -11,6 +11,7 @@ mod paths;
 mod shortcuts;
 mod time_format;
 mod validate;
+mod widgets;
 mod workspaces;
 
 use serde::Deserialize;
@@ -28,6 +29,7 @@ pub use notifications::NotificationsConfig;
 pub use paths::default_path;
 pub use shortcuts::ShortcutsConfig;
 pub use time_format::TimeFormat;
+pub use widgets::{Align, GaugeConfig, Level, Piece, WidgetConfig, WidgetKind, parse_format};
 pub use workspaces::{MonitorRef, SwitchStyle, WorkspacesConfig};
 
 /// One field per component: a component exists only if its section is in the file.
@@ -43,4 +45,7 @@ pub struct Config {
     /// `[[binds]]`: not a component, so a list rather than an optional section.
     #[serde(default)]
     pub binds: Vec<Bind>,
+    /// `[[widgets]]`: as many as wanted, each a component of its own.
+    #[serde(default)]
+    pub widgets: Vec<WidgetConfig>,
 }
