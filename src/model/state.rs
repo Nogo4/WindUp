@@ -1,6 +1,10 @@
 use std::collections::HashSet;
 
-use super::{Event, LocalTime, Memory, Notification, Pin, Task, WindowId, WorkspaceInfo};
+use super::{
+    AudioDevice, BluetoothDevice, Connection, Disk, Event, KeyboardLayout, LocalTime, LockKeys,
+    MediaSession, MediaSessionId, Memory, Notification, Pin, PowerSource, RadioState, Task,
+    Throughput, Volume, WifiConnection, WindowId, WorkspaceInfo,
+};
 
 /// Everything known about the system, built from events. Components render from it, so a
 /// component created later (e.g. after a config reload) sees the current values right away.
@@ -24,6 +28,34 @@ pub struct State {
     /// reading: the first one has nothing to compare with.
     pub cpu: Option<u8>,
     pub memory: Option<Memory>,
+    pub disks: Vec<Disk>,
+    pub throughput: Option<Throughput>,
+    /// The outer `None` until the source has told; the inner one when disconnected.
+    pub connection: Option<Option<Connection>>,
+    /// Same: the outer `None` also stays on machines without a Wi-Fi adapter.
+    pub wifi: Option<Option<WifiConnection>>,
+    pub volume: Option<Volume>,
+    pub audio_device: Option<Option<AudioDevice>>,
+    pub bluetooth_radio: Option<RadioState>,
+    /// The paired devices, in the order they were reported.
+    pub bluetooth_devices: Vec<BluetoothDevice>,
+    /// `None` on machines without a battery: Windows never reports one.
+    pub battery: Option<u8>,
+    pub power_source: Option<PowerSource>,
+    pub battery_saver: bool,
+    pub keyboard_layout: Option<KeyboardLayout>,
+    pub lock_keys: Option<LockKeys>,
+    pub media_sessions: Vec<MediaSession>,
+    /// The player Windows shows first.
+    pub media_current: Option<MediaSessionId>,
+}
+
+impl State {
+    /// The player Windows shows first, if it still exists.
+    pub fn current_media(&self) -> Option<&MediaSession> {
+        let id = self.media_current?;
+        self.media_sessions.iter().find(|s| s.id == id)
+    }
 }
 
 impl State {
@@ -69,6 +101,37 @@ impl State {
             Event::Workspaces(all) => self.workspaces = all.clone(),
             Event::Cpu(usage) => self.cpu = Some(*usage),
             Event::Memory(memory) => self.memory = Some(*memory),
+            Event::Disks(disks) => self.disks = disks.clone(),
+            Event::Network(throughput) => self.throughput = Some(*throughput),
+            Event::NetworkConnection(connection) => self.connection = Some(connection.clone()),
+            Event::Wifi(wifi) => self.wifi = Some(wifi.clone()),
+            Event::Volume(volume) => self.volume = Some(*volume),
+            Event::AudioDevice(device) => self.audio_device = Some(device.clone()),
+            Event::BluetoothRadio(radio) => self.bluetooth_radio = Some(*radio),
+            Event::BluetoothDevice(device) => {
+                match self
+                    .bluetooth_devices
+                    .iter_mut()
+                    .find(|d| d.id == device.id)
+                {
+                    Some(known) => *known = device.clone(),
+                    None => self.bluetooth_devices.push(device.clone()),
+                }
+            }
+            Event::BluetoothDeviceRemoved(id) => self.bluetooth_devices.retain(|d| d.id != *id),
+            Event::Battery(percent) => self.battery = Some(*percent),
+            Event::PowerSource(source) => self.power_source = Some(*source),
+            Event::BatterySaver(on) => self.battery_saver = *on,
+            Event::KeyboardLayout(layout) => self.keyboard_layout = Some(layout.clone()),
+            Event::LockKeys(locks) => self.lock_keys = Some(*locks),
+            Event::MediaSession(session) => {
+                match self.media_sessions.iter_mut().find(|s| s.id == session.id) {
+                    Some(known) => *known = session.clone(),
+                    None => self.media_sessions.push(session.clone()),
+                }
+            }
+            Event::MediaSessionEnded(id) => self.media_sessions.retain(|s| s.id != *id),
+            Event::MediaCurrent(id) => self.media_current = *id,
             Event::SlideDone(_) => {}
             // A command, not a fact: `main` runs the binds.
             Event::Shortcut(_) => {}
@@ -78,9 +141,6 @@ impl State {
             | Event::Wallpaper(_)
             | Event::Theme(_)
             | Event::Accent(_)
-            | Event::PowerSource(_)
-            | Event::Battery(_)
-            | Event::BatterySaver(_)
             | Event::Suspend
             | Event::Resume
             | Event::DriveAdded(_)
@@ -103,27 +163,13 @@ impl State {
             | Event::KeyDown(_)
             | Event::KeyUp(_)
             | Event::Modifiers(_)
-            | Event::LockKeys(_)
             | Event::MouseButton { .. }
             | Event::MouseWheel { .. }
             | Event::MouseMoved(_)
-            | Event::KeyboardLayout(_)
             | Event::Idle(_)
-            | Event::Disks(_)
-            | Event::Network(_)
-            | Event::NetworkConnection(_)
-            | Event::Wifi(_)
             | Event::WifiNetworks(_)
-            | Event::AudioDevice(_)
-            | Event::Volume(_)
             | Event::AudioSession(_)
             | Event::AudioSessionEnded(_)
-            | Event::MediaSession(_)
-            | Event::MediaSessionEnded(_)
-            | Event::MediaCurrent(_)
-            | Event::BluetoothRadio(_)
-            | Event::BluetoothDevice(_)
-            | Event::BluetoothDeviceRemoved(_)
             | Event::Apps(_) => {}
         }
     }
@@ -174,6 +220,49 @@ mod tests {
         assert_eq!(ids(&state), Some(vec![3, 2, 1]));
         state.apply(&Event::NotificationRemoved(NotificationId(2)));
         assert_eq!(ids(&state), Some(vec![3, 1]));
+    }
+
+    #[test]
+    fn bluetooth_devices_are_updated_in_place_and_removed() {
+        use crate::model::{BluetoothDeviceId, BluetoothDeviceKind};
+        let device = |id, connected| BluetoothDevice {
+            id: BluetoothDeviceId(id),
+            address: id,
+            name: format!("#{id}"),
+            kind: BluetoothDeviceKind::Audio,
+            connected,
+        };
+        let mut state = State::default();
+        state.apply(&Event::BluetoothDevice(device(1, false)));
+        state.apply(&Event::BluetoothDevice(device(2, false)));
+        state.apply(&Event::BluetoothDevice(device(1, true)));
+        assert_eq!(state.bluetooth_devices, [device(1, true), device(2, false)]);
+        state.apply(&Event::BluetoothDeviceRemoved(BluetoothDeviceId(1)));
+        assert_eq!(state.bluetooth_devices, [device(2, false)]);
+    }
+
+    #[test]
+    fn the_current_player_is_found_among_the_sessions() {
+        use crate::model::PlaybackStatus;
+        let session = |id, title: &str| MediaSession {
+            id: MediaSessionId(id),
+            app: "Spotify.exe".into(),
+            title: title.into(),
+            artist: String::new(),
+            album: String::new(),
+            status: PlaybackStatus::Playing,
+            timeline: None,
+            cover: None,
+        };
+        let mut state = State::default();
+        state.apply(&Event::MediaSession(session(1, "a")));
+        state.apply(&Event::MediaSession(session(2, "b")));
+        assert_eq!(state.current_media(), None);
+        state.apply(&Event::MediaCurrent(Some(MediaSessionId(2))));
+        state.apply(&Event::MediaSession(session(2, "c")));
+        assert_eq!(state.current_media().map(|s| s.title.as_str()), Some("c"));
+        state.apply(&Event::MediaSessionEnded(MediaSessionId(2)));
+        assert_eq!(state.current_media(), None);
     }
 
     #[test]
