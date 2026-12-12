@@ -23,7 +23,6 @@ pub struct Timeline {
     pub updated: SystemTime,
 }
 
-#[allow(dead_code)] // For the components showing a progress bar.
 impl Timeline {
     pub fn position_at(&self, now: SystemTime, status: PlaybackStatus) -> Duration {
         if status != PlaybackStatus::Playing {

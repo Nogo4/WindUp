@@ -1,32 +1,33 @@
 //! `[[widgets]]`: a card showing one system reading, with an optional icon, gauge, and styles
-//! that change with the reading.
+//! that change with the reading and its state.
+
+mod reading;
 
 use std::time::Duration;
 
 use anyhow::anyhow;
 
 use super::{Action, Component, Entrance, Response, Widget};
-use crate::config::{Align, GaugeConfig, Level, Piece, WidgetConfig, WidgetKind, parse_format};
+use crate::config::{Align, GaugeConfig, Piece, Style, WidgetConfig, parse_format};
 use crate::model::{MouseButton, State, Topic};
 use crate::render::*;
+use reading::{Options, Reading};
 
-/// One reading of what a widget shows.
-#[derive(Debug, Clone, PartialEq)]
-struct Reading {
-    /// What the gauge and the levels follow, from 0 to 100.
-    percent: f32,
-    /// The value of each placeholder, already formatted.
-    fields: Vec<(&'static str, String)>,
+/// A level or a state, with its format already cut into pieces.
+#[derive(Debug, Clone)]
+struct Styled {
+    style: Style,
+    pieces: Option<Vec<Piece>>,
 }
 
 pub struct SystemWidget {
-    kind: WidgetKind,
+    options: Options,
     pieces: Vec<Piece>,
-    decimals: usize,
     icon: String,
     text_style: TextStyle,
     icon_style: TextStyle,
-    /// Measured with the widest values, so the layout stays put as the readings change.
+    /// Measured with the widest values of every format, so the layout stays put as the
+    /// readings and states change.
     text_width: f32,
     icon_width: f32,
     row_height: f32,
@@ -43,13 +44,18 @@ pub struct SystemWidget {
     hover_background: Option<Color>,
     gauge: Option<GaugeConfig>,
     /// Sorted by `from`.
-    levels: Vec<Level>,
+    levels: Vec<Styled>,
+    /// In the order of `WidgetKind::states`, `unavailable` last.
+    states: Vec<(&'static str, Styled)>,
     on_click: Option<String>,
     on_right_click: Option<String>,
     on_middle_click: Option<String>,
     reading: Option<Reading>,
     hovered: bool,
 }
+
+/// The state shown when there is no reading.
+const UNAVAILABLE: &str = "unavailable";
 
 impl SystemWidget {
     /// `index` tells widgets apart in the logs.
@@ -58,10 +64,67 @@ impl SystemWidget {
         index: usize,
         measurer: &dyn TextMeasurer,
     ) -> anyhow::Result<Component> {
-        let name = format!("widget {} ({:?})", index + 1, config.kind).to_lowercase();
-        let names: Vec<&str> = config.kind.fields().iter().map(|(n, _)| *n).collect();
-        let pieces =
-            parse_format(config.format(), &names).map_err(|e| anyhow!("{name}: format: {e}"))?;
+        let kind = config.kind;
+        let name = format!("widget {} ({:?})", index + 1, kind).to_lowercase();
+        let names: Vec<&str> = kind.fields().iter().map(|(n, _)| *n).collect();
+        let cut = |format: &str, fields: &[&str], what: &str| {
+            parse_format(format, fields).map_err(|e| anyhow!("{name}: {what}format: {e}"))
+        };
+        let pieces = cut(config.format(), &names, "")?;
+        let options = Options::new(&config);
+
+        let labels = kind.labels();
+        if let Some(word) = config.labels.keys().find(|w| !labels.contains(&w.as_str())) {
+            return Err(anyhow!(
+                "{name}: labels: `{word}` is not a word this widget shows, expected one of: {}",
+                if labels.is_empty() {
+                    "none".to_string()
+                } else {
+                    labels.join(", ")
+                }
+            ));
+        }
+
+        let mut levels = Vec::new();
+        for level in config.levels {
+            let pieces = match &level.format {
+                Some(format) => Some(cut(format, &names, "level: ")?),
+                None => None,
+            };
+            levels.push(Styled {
+                style: level,
+                pieces,
+            });
+        }
+        levels.sort_by(|a, b| {
+            a.style
+                .from
+                .unwrap_or(0.0)
+                .total_cmp(&b.style.from.unwrap_or(0.0))
+        });
+
+        let mut configured = config.states;
+        let mut states = Vec::new();
+        for state in kind.states().iter().chain([&UNAVAILABLE]) {
+            let Some(style) = configured.remove(*state) else {
+                continue;
+            };
+            // Without a reading, there is no value to put in the text.
+            let fields: &[&str] = if *state == UNAVAILABLE { &[] } else { &names };
+            let pieces = match &style.format {
+                Some(format) => Some(cut(format, fields, &format!("state `{state}`: "))?),
+                None => None,
+            };
+            states.push((*state, Styled { style, pieces }));
+        }
+        if let Some(state) = configured.keys().next() {
+            let known: Vec<&str> = kind.states().iter().copied().chain([UNAVAILABLE]).collect();
+            return Err(anyhow!(
+                "{name}: unknown state `{state}`, expected one of: {}",
+                known.join(", ")
+            ));
+        }
+
         let align = match config.align {
             Align::Left => TextAlign::Leading,
             Align::Center => TextAlign::Center,
@@ -80,12 +143,35 @@ impl SystemWidget {
             align: TextAlign::Center,
         };
 
-        let widest = fill(&pieces, config.kind.fields());
-        let text = measurer.measure(&widest, &text_style)?;
-        // Every icon a level may switch to gets the same box: the widest of them.
+        // Each placeholder's widest value, measured alone: a label renamed by the user can be
+        // any length.
+        let mut widest = Vec::new();
+        for (field, sample) in kind.fields() {
+            let mut best = (String::new(), -1.0);
+            for candidate in options.candidates(*sample) {
+                let width = measurer.measure(&candidate, &text_style)?.width;
+                if width > best.1 {
+                    best = (candidate, width);
+                }
+            }
+            widest.push((*field, best.0));
+        }
+        let formats = std::iter::once(&pieces)
+            .chain(levels.iter().filter_map(|l| l.pieces.as_ref()))
+            .chain(states.iter().filter_map(|(_, s)| s.pieces.as_ref()));
+        let mut text = Size::default();
+        for pieces in formats {
+            let size = measurer.measure(&fill(pieces, &widest), &text_style)?;
+            text.width = text.width.max(size.width);
+            text.height = text.height.max(size.height);
+        }
+
+        // Every icon a level or state may switch to gets the same box: the widest of them.
         let mut icon = Size::default();
-        for glyph in std::iter::once(&config.icon).chain(config.levels.iter().flat_map(|l| &l.icon))
-        {
+        let icons = std::iter::once(&config.icon)
+            .chain(levels.iter().flat_map(|l| &l.style.icon))
+            .chain(states.iter().flat_map(|(_, s)| &s.style.icon));
+        for glyph in icons {
             if !glyph.is_empty() {
                 let size = measurer.measure(glyph, &icon_style)?;
                 icon.width = icon.width.max(size.width);
@@ -104,12 +190,9 @@ impl SystemWidget {
             height: (row_height + gauge_height + 2.0 * config.padding).ceil(),
         };
 
-        let mut levels = config.levels;
-        levels.sort_by(|a, b| a.from.total_cmp(&b.from));
         let widget = Self {
-            kind: config.kind,
+            options,
             pieces,
-            decimals: config.decimals.into(),
             icon: config.icon,
             text_style,
             icon_style,
@@ -129,6 +212,7 @@ impl SystemWidget {
             hover_background: config.hover_background,
             gauge: config.gauge,
             levels,
+            states,
             on_click: config.on_click,
             on_right_click: config.on_right_click,
             on_middle_click: config.on_middle_click,
@@ -150,40 +234,25 @@ impl SystemWidget {
         })
     }
 
-    fn read(&self, state: &State) -> Option<Reading> {
-        match self.kind {
-            WidgetKind::Cpu => {
-                let usage = state.cpu?;
-                Some(Reading {
-                    percent: usage.into(),
-                    fields: vec![("usage", usage.to_string())],
-                })
-            }
-            WidgetKind::Memory => {
-                let memory = state.memory?;
-                let total = memory.total_mib.max(1);
-                let percent = memory.used_mib as f32 * 100.0 / total as f32;
-                let gib = |mib: u64| format!("{:.*}", self.decimals, mib as f64 / 1024.0);
-                Some(Reading {
-                    percent,
-                    fields: vec![
-                        ("percent", format!("{percent:.0}")),
-                        ("used", gib(memory.used_mib)),
-                        ("total", gib(memory.total_mib)),
-                        (
-                            "free",
-                            gib(memory.total_mib.saturating_sub(memory.used_mib)),
-                        ),
-                    ],
-                })
-            }
-        }
+    /// The highest level the reading reached.
+    fn level(&self) -> Option<&Styled> {
+        let percent = self.reading.as_ref()?.percent;
+        self.levels
+            .iter()
+            .rev()
+            .find(|l| percent >= l.style.from.unwrap_or(0.0))
     }
 
-    /// The highest level the reading reached.
-    fn level(&self) -> Option<&Level> {
-        let percent = self.reading.as_ref()?.percent;
-        self.levels.iter().rev().find(|l| percent >= l.from)
+    /// The first configured state that holds, in the kind's order.
+    fn state(&self) -> Option<&Styled> {
+        let holds: &[&str] = match &self.reading {
+            Some(reading) => &reading.states,
+            None => &[UNAVAILABLE],
+        };
+        self.states
+            .iter()
+            .find(|(name, _)| holds.contains(name))
+            .map(|(_, styled)| styled)
     }
 
     fn interactive(&self) -> bool {
@@ -207,7 +276,7 @@ fn fill(pieces: &[Piece], values: &[(&str, impl AsRef<str>)]) -> String {
 
 impl Widget for SystemWidget {
     fn subscriptions(&self) -> &'static [Topic] {
-        &[Topic::Resources]
+        reading::topics(self.options.kind)
     }
 
     fn natural_size(&self) -> Size {
@@ -215,7 +284,7 @@ impl Widget for SystemWidget {
     }
 
     fn update(&mut self, state: &State) -> bool {
-        let reading = self.read(state);
+        let reading = reading::read(state, &self.options);
         if reading == self.reading {
             return false;
         }
@@ -224,22 +293,33 @@ impl Widget for SystemWidget {
     }
 
     fn render(&self, area: Rect) -> Scene {
-        let level = self.level();
-        let pick = |own: Option<Color>, of: fn(&Level) -> Option<Color>| level.and_then(of).or(own);
-        let mut background = level.and_then(|l| l.background).unwrap_or(self.background);
+        // A state wins over a level, which wins over the widget's own value.
+        let layers: Vec<&Styled> = self.state().into_iter().chain(self.level()).collect();
+        let pick = |of: fn(&Style) -> Option<Color>| layers.iter().find_map(|l| of(&l.style));
+        let mut background = pick(|s| s.background).unwrap_or(self.background);
         if self.hovered
             && let Some(hover) = self.hover_background
         {
             background = hover;
         }
-        let foreground = level.and_then(|l| l.foreground).unwrap_or(self.foreground);
-        let icon_color = pick(self.icon_color, |l| l.icon_color).unwrap_or(foreground);
-        let icon = level.and_then(|l| l.icon.as_deref()).unwrap_or(&self.icon);
+        let foreground = pick(|s| s.foreground).unwrap_or(self.foreground);
+        let icon_color = pick(|s| s.icon_color)
+            .or(self.icon_color)
+            .unwrap_or(foreground);
+        let icon = layers
+            .iter()
+            .find_map(|l| l.style.icon.as_deref())
+            .unwrap_or(&self.icon);
+        let pieces = layers
+            .iter()
+            .find_map(|l| l.pieces.as_ref())
+            .unwrap_or(&self.pieces);
 
         let mut scene = Scene::new().rounded_rect(area, self.radius, background);
-        if let Some(border) = pick(self.border, |l| l.border) {
-            let width = level
-                .and_then(|l| l.border_width)
+        if let Some(border) = pick(|s| s.border).or(self.border) {
+            let width = layers
+                .iter()
+                .find_map(|l| l.style.border_width)
                 .unwrap_or(self.border_width);
             if width > 0.0 {
                 scene = scene.rounded_rect_outline(area, self.radius, border, width);
@@ -274,9 +354,12 @@ impl Widget for SystemWidget {
             scene = scene.text(icon.to_string(), rect, self.icon_style.clone(), icon_color);
         }
         let text_x = start + self.icon_width + self.spacing;
+        let no_values: &[(&str, String)] = &[];
         let text = match &self.reading {
-            Some(reading) => fill(&self.pieces, &reading.fields),
-            // Before the first reading: keep the layout, show nothing.
+            Some(reading) => fill(pieces, &reading.fields),
+            // Before the first reading, or nothing to read: the `unavailable` format if any,
+            // else nothing, keeping the layout.
+            None if self.state().is_some() => fill(pieces, no_values),
             None => String::new(),
         };
         let text_rect = Rect {
@@ -302,7 +385,7 @@ impl Widget for SystemWidget {
             let percent = self.reading.as_ref().map_or(0.0, |r| r.percent);
             let width = track.width * percent.clamp(0.0, 100.0) / 100.0;
             if width > 0.0 {
-                let fill = level.and_then(|l| l.fill).unwrap_or(gauge.fill);
+                let fill = pick(|s| s.fill).unwrap_or(gauge.fill);
                 let bar = Rect { width, ..track };
                 scene = scene.rounded_rect(bar, gauge.radius.min(width / 2.0), fill);
             }
@@ -339,7 +422,7 @@ impl Widget for SystemWidget {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::Length;
+    use crate::config::{Length, WidgetKind};
     use crate::model::{Event, Memory};
 
     /// Every character is 8 DIPs wide.
@@ -474,15 +557,11 @@ mod tests {
 
     #[test]
     fn the_highest_level_reached_applies() {
-        let level = |from, color| Level {
-            from,
+        let level = |from: f32, color| Style {
+            from: Some(from),
             icon: Some(format!("{from}")),
-            background: None,
             foreground: Some(color),
-            icon_color: None,
-            border: None,
-            fill: None,
-            border_width: None,
+            ..Default::default()
         };
         let mut w = widget(WidgetConfig {
             icon: "i".into(),
@@ -496,6 +575,108 @@ mod tests {
         assert_eq!(texts(&w.render()), [("50", GREEN), ("CPU 60%", GREEN)]);
         w.update(&cpu(95));
         assert_eq!(texts(&w.render())[1].1, RED);
+    }
+
+    fn volume(level: u8, muted: bool) -> State {
+        let mut state = State::default();
+        state.apply(&Event::Volume(crate::model::Volume { level, muted }));
+        state
+    }
+
+    #[test]
+    fn a_state_wins_over_a_level_and_changes_the_format() {
+        let mut w = widget(WidgetConfig {
+            kind: WidgetKind::Volume,
+            format: Some("{level}".into()),
+            levels: vec![Style {
+                from: Some(50.0),
+                foreground: Some(GREEN),
+                ..Default::default()
+            }],
+            states: [(
+                "muted".to_string(),
+                Style {
+                    format: Some("MUTE {level}".into()),
+                    foreground: Some(RED),
+                    ..Default::default()
+                },
+            )]
+            .into(),
+            ..Default::default()
+        });
+        w.update(&volume(80, false));
+        assert_eq!(texts(&w.render())[0], ("80", GREEN));
+        w.update(&volume(80, true));
+        assert_eq!(texts(&w.render())[0], ("MUTE 80", RED));
+        // The card is as wide as its widest format: "MUTE 000".
+        assert_eq!(w.size().width, 8.0 * 8.0 + 20.0);
+    }
+
+    #[test]
+    fn unavailable_shows_its_own_text() {
+        let mut w = widget(WidgetConfig {
+            kind: WidgetKind::Battery,
+            states: [(
+                "unavailable".to_string(),
+                Style {
+                    format: Some("no battery".into()),
+                    ..Default::default()
+                },
+            )]
+            .into(),
+            ..Default::default()
+        });
+        w.update(&State::default());
+        assert_eq!(texts(&w.render())[0].0, "no battery");
+    }
+
+    #[test]
+    fn a_renamed_label_widens_the_card() {
+        let w = widget(WidgetConfig {
+            kind: WidgetKind::LockKeys,
+            format: Some("{caps}".into()),
+            labels: [("on".to_string(), "ACTIVATED".to_string())].into(),
+            ..Default::default()
+        });
+        assert_eq!(w.size().width, 8.0 * 9.0 + 20.0);
+    }
+
+    #[test]
+    fn config_mistakes_name_what_is_expected() {
+        let error = |config: WidgetConfig| {
+            SystemWidget::component(config, 0, &FixedWidth)
+                .err()
+                .unwrap()
+                .to_string()
+        };
+        let unknown_state = error(WidgetConfig {
+            kind: WidgetKind::Volume,
+            states: [("loud".to_string(), Style::default())].into(),
+            ..Default::default()
+        });
+        assert!(unknown_state.contains("muted"), "{unknown_state}");
+        let unknown_label = error(WidgetConfig {
+            kind: WidgetKind::Cpu,
+            labels: [("on".to_string(), "x".to_string())].into(),
+            ..Default::default()
+        });
+        assert!(unknown_label.contains("none"), "{unknown_label}");
+        // No reading, so no value to show.
+        let unavailable_field = error(WidgetConfig {
+            states: [(
+                "unavailable".to_string(),
+                Style {
+                    format: Some("{usage}".into()),
+                    ..Default::default()
+                },
+            )]
+            .into(),
+            ..Default::default()
+        });
+        assert!(
+            unavailable_field.contains("unavailable"),
+            "{unavailable_field}"
+        );
     }
 
     #[test]

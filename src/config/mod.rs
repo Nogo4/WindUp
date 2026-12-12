@@ -29,7 +29,10 @@ pub use notifications::NotificationsConfig;
 pub use paths::default_path;
 pub use shortcuts::ShortcutsConfig;
 pub use time_format::TimeFormat;
-pub use widgets::{Align, GaugeConfig, Level, Piece, WidgetConfig, WidgetKind, parse_format};
+pub use widgets::{
+    Align, GaugeConfig, Piece, Sample, Style, Units, WidgetConfig, WidgetKind, default_label,
+    parse_format,
+};
 pub use workspaces::{MonitorRef, SwitchStyle, WorkspacesConfig};
 
 /// One field per component: a component exists only if its section is in the file.

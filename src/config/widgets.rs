@@ -1,34 +1,128 @@
-//! `[[widgets]]`: small floating cards showing one system reading each (CPU, memory...).
+//! `[[widgets]]`: small floating cards showing one system reading each (CPU, memory, wifi...).
+
+use std::collections::BTreeMap;
 
 use serde::Deserialize;
+use serde::de::{self, Deserializer};
 
 use super::clock::{AnimationConfig, FontConfig};
 use super::validate::{
     hex_color, length, non_negative, optional_hex_color, optional_non_negative, positive,
+    positive_count,
 };
 use super::{Length, Position};
 use crate::render::Color;
 
-/// What a widget shows. Each kind has its own placeholders for `format`.
+/// What a widget shows. Each kind has its own placeholders for `format`, and its own states.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum WidgetKind {
     Cpu,
     Memory,
+    Disk,
+    /// Throughput over the physical network interfaces.
+    Network,
+    /// The connection Windows uses to reach the Internet.
+    Connection,
+    Wifi,
+    Volume,
+    Bluetooth,
+    Battery,
+    /// The input language of the focused window.
+    Keyboard,
+    LockKeys,
+    /// The player Windows shows first in its media panel.
+    Media,
 }
 
+/// What a placeholder's widest value looks like, for an `auto` width.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Sample {
+    /// Always as wide as this text.
+    Text(&'static str),
+    /// A whole number of up to this many digits.
+    Digits(usize),
+    /// A number of up to this many digits before the point, then `decimals` after it.
+    Decimal(usize),
+    /// A throughput: a decimal number and its unit.
+    Rate,
+    /// One of these words, each renamed by `[widgets.labels]` if the user wants.
+    Label(&'static [&'static str]),
+    /// A name (network, device, track...): measured as `max_length` characters, cut beyond.
+    Name,
+}
+
+const ON_OFF: &[&str] = &["on", "off"];
+
 impl WidgetKind {
-    /// The placeholders `format` may use, with a text as wide as their widest value: an `auto`
-    /// width is measured with these, so the card does not change width with every reading.
-    pub fn fields(self) -> &'static [(&'static str, &'static str)] {
+    /// The placeholders `format` may use.
+    pub fn fields(self) -> &'static [(&'static str, Sample)] {
+        use Sample::*;
         match self {
-            WidgetKind::Cpu => &[("usage", "100")],
+            WidgetKind::Cpu => &[("usage", Digits(3))],
             WidgetKind::Memory => &[
-                ("percent", "100"),
-                ("used", "000"),
-                ("total", "000"),
-                ("free", "000"),
+                ("percent", Digits(3)),
+                ("used", Decimal(3)),
+                ("total", Decimal(3)),
+                ("free", Decimal(3)),
             ],
+            WidgetKind::Disk => &[
+                ("letter", Text("W")),
+                ("percent", Digits(3)),
+                ("used", Decimal(4)),
+                ("total", Decimal(4)),
+                ("free", Decimal(4)),
+            ],
+            WidgetKind::Network => &[("down", Rate), ("up", Rate)],
+            WidgetKind::Connection => &[
+                ("name", Name),
+                ("type", Label(&["ethernet", "wifi", "cellular", "other"])),
+                ("access", Label(&["internet", "limited", "local"])),
+            ],
+            WidgetKind::Wifi => &[("ssid", Name), ("signal", Digits(3))],
+            WidgetKind::Volume => &[("level", Digits(3)), ("device", Name)],
+            WidgetKind::Bluetooth => &[
+                ("state", Label(&["on", "off", "absent"])),
+                ("connected", Digits(2)),
+                ("paired", Digits(2)),
+                ("devices", Name),
+            ],
+            WidgetKind::Battery => &[
+                ("percent", Digits(3)),
+                ("source", Label(&["ac", "battery", "ups"])),
+            ],
+            WidgetKind::Keyboard => &[("language", Text("WW-WW")), ("lang", Text("WW"))],
+            WidgetKind::LockKeys => &[
+                ("caps", Label(ON_OFF)),
+                ("num", Label(ON_OFF)),
+                ("scroll", Label(ON_OFF)),
+            ],
+            WidgetKind::Media => &[
+                ("title", Name),
+                ("artist", Name),
+                ("album", Name),
+                ("app", Name),
+                (
+                    "status",
+                    Label(&["playing", "paused", "changing", "stopped"]),
+                ),
+            ],
+        }
+    }
+
+    /// The states `[widgets.states.<name>]` may style, from the one that wins over the others
+    /// down. Every kind also has `unavailable`: no reading (yet), or nothing to read.
+    pub fn states(self) -> &'static [&'static str] {
+        match self {
+            WidgetKind::Cpu | WidgetKind::Memory | WidgetKind::Disk | WidgetKind::Network => &[],
+            WidgetKind::Keyboard => &[],
+            WidgetKind::Connection => &["disconnected", "local", "limited"],
+            WidgetKind::Wifi => &["disconnected"],
+            WidgetKind::Volume => &["no-device", "muted"],
+            WidgetKind::Bluetooth => &["absent", "off", "connected"],
+            WidgetKind::Battery => &["saver", "plugged"],
+            WidgetKind::LockKeys => &["caps", "num", "scroll"],
+            WidgetKind::Media => &["idle", "playing", "paused", "stopped"],
         }
     }
 
@@ -36,7 +130,56 @@ impl WidgetKind {
         match self {
             WidgetKind::Cpu => "CPU {usage}%",
             WidgetKind::Memory => "RAM {percent}%",
+            WidgetKind::Disk => "{letter}: {percent}%",
+            WidgetKind::Network => "↓ {down}  ↑ {up}",
+            WidgetKind::Connection => "{name}",
+            WidgetKind::Wifi => "{ssid} {signal}%",
+            WidgetKind::Volume => "VOL {level}%",
+            WidgetKind::Bluetooth => "BT {state}",
+            WidgetKind::Battery => "BAT {percent}%",
+            WidgetKind::Keyboard => "{lang}",
+            WidgetKind::LockKeys => "CAPS {caps}",
+            WidgetKind::Media => "{artist} – {title}",
         }
+    }
+
+    /// The words a `Label` placeholder of this kind can show, which `[widgets.labels]` renames.
+    pub fn labels(self) -> Vec<&'static str> {
+        let mut words = Vec::new();
+        for (_, sample) in self.fields() {
+            if let Sample::Label(list) = sample {
+                for word in *list {
+                    if !words.contains(word) {
+                        words.push(*word);
+                    }
+                }
+            }
+        }
+        words
+    }
+}
+
+/// What a `Label` word shows when `[widgets.labels]` does not rename it.
+pub fn default_label(word: &str) -> &str {
+    match word {
+        "on" => "on",
+        "off" => "off",
+        "absent" => "none",
+        "ethernet" => "Ethernet",
+        "wifi" => "Wi-Fi",
+        "cellular" => "Cellular",
+        "other" => "Other",
+        "internet" => "Internet",
+        "limited" => "Limited",
+        "local" => "No Internet",
+        "ac" => "plugged in",
+        "battery" => "on battery",
+        "ups" => "UPS",
+        "playing" => "Playing",
+        "paused" => "Paused",
+        "changing" => "Loading",
+        "stopped" => "Stopped",
+        other => other,
     }
 }
 
@@ -50,6 +193,17 @@ pub enum Align {
     Right,
 }
 
+/// The unit of a `network` widget.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Units {
+    /// B/s, KB/s, MB/s, GB/s, in steps of 1024 like the file sizes of Windows.
+    #[default]
+    Bytes,
+    /// b/s, Kb/s, Mb/s, Gb/s, in steps of 1000 like the speeds of network offers.
+    Bits,
+}
+
 /// One `[[widgets]]` entry.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -58,10 +212,23 @@ pub struct WidgetConfig {
     /// The text, with `{placeholder}`s replaced by the reading; `{{` and `}}` for braces.
     /// Missing: the kind's default.
     pub format: Option<String>,
-    /// Drawn before the text with `icon_font`, e.g. a Segoe Fluent Icons glyph (`""`).
+    /// Drawn before the text with `icon_font`, e.g. a Segoe Fluent Icons glyph (`""`).
     pub icon: String,
-    /// Digits after the decimal point for the values in GiB.
+    /// Digits after the decimal point for the values in GiB and the throughputs.
     pub decimals: u8,
+    /// Names (network, device, track...) longer than this are cut, with `…`.
+    #[serde(deserialize_with = "positive_count")]
+    pub max_length: usize,
+    /// `disk`: the drive letter.
+    #[serde(deserialize_with = "drive")]
+    pub drive: char,
+    /// `network`.
+    pub units: Units,
+    /// `network`: the download speed that fills the gauge, in MB/s (or Mb/s with bits).
+    #[serde(deserialize_with = "positive")]
+    pub max_rate: f32,
+    /// Renames the words WindUp shows (`on`, `wifi`, `playing`...).
+    pub labels: BTreeMap<String, String>,
     pub position: Position,
     /// Moves the card from where `position` puts it, in DIPs: x to the right, y down. Lets
     /// several widgets share a corner.
@@ -103,7 +270,11 @@ pub struct WidgetConfig {
     /// A bar under the text, filled with the reading's percentage.
     pub gauge: Option<GaugeConfig>,
     /// Styles that apply from a percentage on: the highest one reached wins.
-    pub levels: Vec<Level>,
+    #[serde(deserialize_with = "levels")]
+    pub levels: Vec<Style>,
+    /// Styles for the kind's states (`muted`, `disconnected`...): they win over the levels.
+    #[serde(deserialize_with = "states")]
+    pub states: BTreeMap<String, Style>,
     pub animation: AnimationConfig,
 }
 
@@ -114,6 +285,11 @@ impl Default for WidgetConfig {
             format: None,
             icon: String::new(),
             decimals: 1,
+            max_length: 24,
+            drive: 'C',
+            units: Units::default(),
+            max_rate: 100.0,
+            labels: BTreeMap::new(),
             position: Position::TopRight,
             offset: [0.0, 0.0],
             margin: 12.0,
@@ -139,6 +315,7 @@ impl Default for WidgetConfig {
             },
             gauge: None,
             levels: Vec::new(),
+            states: BTreeMap::new(),
             animation: AnimationConfig::default(),
         }
     }
@@ -150,6 +327,34 @@ impl WidgetConfig {
             .as_deref()
             .unwrap_or_else(|| self.kind.default_format())
     }
+}
+
+fn drive<'de, D: Deserializer<'de>>(d: D) -> Result<char, D::Error> {
+    let text = String::deserialize(d)?;
+    // "C" and "C:" alike, as Windows writes both.
+    let mut chars = text.trim_end_matches(':').chars();
+    match (chars.next(), chars.next()) {
+        (Some(letter), None) if letter.is_ascii_alphabetic() => Ok(letter.to_ascii_uppercase()),
+        _ => Err(de::Error::custom(format!("`{text}` is not a drive letter"))),
+    }
+}
+
+fn levels<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<Style>, D::Error> {
+    let levels = Vec::<Style>::deserialize(d)?;
+    if levels.iter().any(|l| l.from.is_none()) {
+        return Err(de::Error::custom("each level needs `from`, a percentage"));
+    }
+    Ok(levels)
+}
+
+fn states<'de, D: Deserializer<'de>>(d: D) -> Result<BTreeMap<String, Style>, D::Error> {
+    let states = BTreeMap::<String, Style>::deserialize(d)?;
+    if let Some(name) = states.keys().find(|name| states[*name].from.is_some()) {
+        return Err(de::Error::custom(format!(
+            "state `{name}`: `from` is for levels, a state applies whatever the percentage"
+        )));
+    }
+    Ok(states)
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -181,25 +386,29 @@ impl Default for GaugeConfig {
     }
 }
 
-/// `[[widgets.levels]]`: what changes once the reading reaches `from` percent. Missing keys
-/// keep the widget's own value.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Level {
-    #[serde(deserialize_with = "non_negative")]
-    pub from: f32,
+/// `[[widgets.levels]]` (what changes once the reading reaches `from` percent) and
+/// `[widgets.states.<name>]` (what changes in that state). Missing keys keep the widget's own
+/// value.
+#[derive(Debug, Clone, PartialEq, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Style {
+    /// Levels only.
+    #[serde(deserialize_with = "optional_non_negative")]
+    pub from: Option<f32>,
+    pub format: Option<String>,
     pub icon: Option<String>,
-    #[serde(default, deserialize_with = "optional_hex_color")]
+    #[serde(deserialize_with = "optional_hex_color")]
     pub background: Option<Color>,
-    #[serde(default, deserialize_with = "optional_hex_color")]
+    #[serde(deserialize_with = "optional_hex_color")]
     pub foreground: Option<Color>,
-    #[serde(default, deserialize_with = "optional_hex_color")]
+    #[serde(deserialize_with = "optional_hex_color")]
     pub icon_color: Option<Color>,
-    #[serde(default, deserialize_with = "optional_hex_color")]
+    #[serde(deserialize_with = "optional_hex_color")]
     pub border: Option<Color>,
-    #[serde(default, deserialize_with = "optional_hex_color")]
+    /// The gauge's filled part.
+    #[serde(deserialize_with = "optional_hex_color")]
     pub fill: Option<Color>,
-    #[serde(default, deserialize_with = "optional_non_negative")]
+    #[serde(deserialize_with = "optional_non_negative")]
     pub border_width: Option<f32>,
 }
 
@@ -336,7 +545,7 @@ mod tests {
         assert_eq!(w.on_middle_click.as_deref(), Some("resmon"));
         assert_eq!(w.icon_font.family, "Icons");
         assert_eq!(w.gauge.as_ref().unwrap().height, 3.0);
-        assert_eq!(w.levels[0].from, 80.0);
+        assert_eq!(w.levels[0].from, Some(80.0));
         assert_eq!(w.levels[0].border_width, Some(3.0));
     }
 
@@ -357,9 +566,56 @@ mod tests {
             "[[widgets]]\nkind = \"cpu\"\nalign = \"middle\"",
             "[[widgets]]\nkind = \"cpu\"\n[widgets.gauge]\nheight = 0",
             "[[widgets]]\nkind = \"cpu\"\n[[widgets.levels]]\nicon = \"!\"",
+            "[[widgets]]\nkind = \"volume\"\n[widgets.states.muted]\nfrom = 3",
+            "[[widgets]]\nkind = \"disk\"\ndrive = \"CD\"",
+            "[[widgets]]\nkind = \"network\"\nunits = \"octets\"",
+            "[[widgets]]\nkind = \"wifi\"\nmax_length = 0",
         ] {
             assert_eq!(parse(text).errors.len(), 1, "{text}");
         }
+    }
+
+    #[test]
+    fn reads_the_new_keys() {
+        let w = widgets(
+            r##"
+            [[widgets]]
+            kind = "disk"
+            drive = "d:"
+            units = "bits"
+            max_rate = 50
+            max_length = 10
+
+            [widgets.labels]
+            on = "oui"
+
+            [widgets.states.muted]
+            format = "muet"
+            icon = "M"
+            "##,
+        );
+        let w = &w[0];
+        assert_eq!(w.kind, WidgetKind::Disk);
+        assert_eq!((w.drive, w.units, w.max_rate), ('D', Units::Bits, 50.0));
+        assert_eq!(w.max_length, 10);
+        assert_eq!(w.labels["on"], "oui");
+        assert_eq!(w.states["muted"].format.as_deref(), Some("muet"));
+    }
+
+    #[test]
+    fn every_label_has_a_default_text() {
+        for kind in [
+            WidgetKind::Connection,
+            WidgetKind::Bluetooth,
+            WidgetKind::Battery,
+            WidgetKind::LockKeys,
+            WidgetKind::Media,
+        ] {
+            for word in kind.labels() {
+                assert!(!default_label(word).is_empty(), "{word}");
+            }
+        }
+        assert!(WidgetKind::LockKeys.labels() == ["on", "off"]);
     }
 
     #[test]
