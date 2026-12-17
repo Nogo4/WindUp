@@ -38,9 +38,40 @@ pub struct Animation {
     pub easing: Easing,
 }
 
+impl Animation {
+    /// Where the property is `elapsed` after the start: `to` once the animation is over.
+    pub fn value(&self, elapsed: Duration) -> f32 {
+        if elapsed >= self.duration {
+            return self.to;
+        }
+        let u = elapsed.as_secs_f32() / self.duration.as_secs_f32();
+        let [c0, c1, c2, c3] = self.easing.cubic();
+        self.from + (self.to - self.from) * (c0 + c1 * u + c2 * u * u + c3 * u * u * u)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn value_goes_from_start_to_end() {
+        let animation = Animation {
+            property: AnimatedProperty::OffsetY,
+            from: 10.0,
+            to: 50.0,
+            duration: Duration::from_millis(100),
+            easing: Easing::Linear,
+        };
+        assert_eq!(animation.value(Duration::ZERO), 10.0);
+        assert_eq!(animation.value(Duration::from_millis(25)), 20.0);
+        assert_eq!(animation.value(Duration::from_secs(1)), 50.0);
+        let instant = Animation {
+            duration: Duration::ZERO,
+            ..animation
+        };
+        assert_eq!(instant.value(Duration::ZERO), 50.0);
+    }
 
     fn progress(easing: Easing, u: f32) -> f32 {
         let [c0, c1, c2, c3] = easing.cubic();

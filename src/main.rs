@@ -63,8 +63,10 @@ fn main() -> anyhow::Result<()> {
                 width: (monitor.bounds.right - monitor.bounds.left) as f32 / scale,
                 height: (monitor.bounds.bottom - monitor.bounds.top) as f32 / scale,
             };
-            app.mount(Bar::component(bar.clone(), area, &monitor.name), area)?;
-            if bar.reserve {
+            app.mount(Bar::component(bar.clone(), area, &monitor), area)?;
+            if bar.reserve && bar.autohide.mode != config::HideMode::Never {
+                log::warn!("bar: `reserve` is ignored with `autohide`");
+            } else if bar.reserve {
                 let thickness = (bar.reserved() * scale).round() as i32;
                 // Without it the bar still shows, over the windows.
                 match AppBar::reserve(monitor.bounds, bar.edge, thickness) {

@@ -99,6 +99,7 @@ impl Notifications {
             height: config.height,
             // The layer is empty when it appears: each notification would need its own.
             entrance: None,
+            retreat: None,
             widget: Box::new(notifications),
         })
     }

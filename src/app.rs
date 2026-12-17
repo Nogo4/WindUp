@@ -1,9 +1,12 @@
 use std::collections::HashSet;
+use std::time::Instant;
 
 use crate::components::popup::{self, MenuView, TooltipView};
 use crate::components::{Action, Component, MenuRequest, Tip, TooltipRequest};
 use crate::model::{Event, State, Topic};
-use crate::render::{Backend, InputKind, LayerId, LayerKind, Rect, Scene, Size, TextStyle};
+use crate::render::{
+    Animation, Backend, InputKind, LayerId, LayerKind, Rect, Scene, Size, TextStyle,
+};
 
 struct Mounted {
     component: Component,
@@ -12,6 +15,11 @@ struct Mounted {
     bounds: Rect,
     /// The monitor it is on, in DIPs: its popups stay within it.
     screen: Rect,
+    /// Put away, as last told to the backend.
+    hidden: bool,
+    /// The last slide given to the backend and when: where the layer is during it, to start
+    /// the next one from there.
+    motion: Option<(Animation, Instant)>,
 }
 
 /// A popup on screen: its layer, and where its box is in that layer.
@@ -19,6 +27,8 @@ struct Shown<V> {
     layer: LayerId,
     area: Rect,
     view: V,
+    /// The mounted component it belongs to, which stays out while it is open.
+    owner: usize,
 }
 
 /// Ties events, state, components and the rendering backend together.
@@ -60,8 +70,9 @@ impl App {
         };
         let layer = self.backend.create_layer(bounds, kind)?;
         self.backend.draw(layer, &component.render())?;
-        if let Some(animation) = component.entrance() {
-            self.backend.animate(layer, &animation)?;
+        let entrance = component.entrance();
+        if let Some(animation) = &entrance {
+            self.backend.animate(layer, animation)?;
         }
         self.backend.commit()?;
         self.mounted.push(Mounted {
@@ -69,7 +80,11 @@ impl App {
             layer,
             bounds,
             screen,
+            hidden: false,
+            motion: entrance.map(|animation| (animation, Instant::now())),
         });
+        // A component that starts moving (a bar about to go away) needs its first frame.
+        self.next_frame(self.mounted.len() - 1);
         Ok(())
     }
 
@@ -127,7 +142,7 @@ impl App {
                 Tip::Keep => {}
                 // No tooltip over an open menu.
                 Tip::Show(request) if self.menu.is_none() => {
-                    changed |= self.show_tooltip(request, bounds);
+                    changed |= self.show_tooltip(request, bounds, index);
                 }
                 Tip::Show(_) => {}
                 Tip::Hide => changed |= self.hide_tooltip(),
@@ -135,13 +150,14 @@ impl App {
             if let Some(request) = response.menu {
                 self.hide_tooltip();
                 self.close_menu();
-                changed |= self.open_menu(request, bounds);
+                changed |= self.open_menu(request, bounds, index);
             }
             actions.extend(response.action);
         }
         for index in dirty {
             changed |= self.redraw(index);
         }
+        changed |= self.sync_hidden();
         self.commit(changed);
         actions
     }
@@ -161,6 +177,7 @@ impl App {
             changed |= self.redraw(i);
             self.next_frame(i);
         }
+        changed |= self.sync_hidden();
         self.commit(changed);
     }
 
@@ -179,6 +196,40 @@ impl App {
         let mounted = &self.mounted[index];
         let (scene, name) = (mounted.component.render(), mounted.component.name.clone());
         self.draw(mounted.layer, &scene, &name)
+    }
+
+    /// Slides the components that were put away or brought back since the last call. One whose
+    /// menu or tooltip is open stays out. Returns whether anything changed.
+    fn sync_hidden(&mut self) -> bool {
+        let mut changed = false;
+        for index in 0..self.mounted.len() {
+            let owns_popup = self.menu.as_ref().is_some_and(|m| m.owner == index)
+                || self.tooltip.as_ref().is_some_and(|t| t.owner == index);
+            let mounted = &mut self.mounted[index];
+            let hidden = mounted.component.hidden() && !owns_popup;
+            if hidden == mounted.hidden {
+                continue;
+            }
+            let now = Instant::now();
+            // Turned back halfway: from where it is now.
+            let from = mounted
+                .motion
+                .as_ref()
+                .map_or(0.0, |(animation, start)| animation.value(now - *start));
+            let Some(animation) = mounted.component.retreat(from, hidden) else {
+                continue;
+            };
+            mounted.hidden = hidden;
+            if let Err(e) = self.backend.animate(mounted.layer, &animation) {
+                log::error!("sliding {}: {e:#}", mounted.component.name);
+            }
+            // Away, it would catch clicks meant for the windows where it was.
+            let passive = hidden || !mounted.component.interactive();
+            self.backend.set_passive(mounted.layer, passive);
+            mounted.motion = Some((animation, now));
+            changed = true;
+        }
+        changed
     }
 
     /// Asks for the next frame while the component moves.
@@ -233,7 +284,7 @@ impl App {
         }
     }
 
-    fn open_menu(&mut self, request: MenuRequest, owner: Rect) -> bool {
+    fn open_menu(&mut self, request: MenuRequest, owner: Rect, index: usize) -> bool {
         let view = MenuView::new(request.menu, request.style, &self.measure());
         let anchor = request.anchor.offset(owner.x, owner.y);
         let frame = view.frame().clone();
@@ -248,11 +299,16 @@ impl App {
         ) else {
             return false;
         };
-        self.menu = Some(Shown { layer, area, view });
+        self.menu = Some(Shown {
+            layer,
+            area,
+            view,
+            owner: index,
+        });
         true
     }
 
-    fn show_tooltip(&mut self, request: TooltipRequest, owner: Rect) -> bool {
+    fn show_tooltip(&mut self, request: TooltipRequest, owner: Rect, index: usize) -> bool {
         self.hide_tooltip();
         if !request.style.enabled {
             return false;
@@ -271,7 +327,12 @@ impl App {
         ) else {
             return false;
         };
-        self.tooltip = Some(Shown { layer, area, view });
+        self.tooltip = Some(Shown {
+            layer,
+            area,
+            view,
+            owner: index,
+        });
         true
     }
 
@@ -345,6 +406,7 @@ mod tests {
             Ok(())
         }
         fn remove_layer(&mut self, _: LayerId) {}
+        fn set_passive(&mut self, _: LayerId, _: bool) {}
         fn set_timer(&mut self, _: LayerId, _: std::time::Duration) {}
         fn request_frame(&mut self, _: LayerId) {}
         fn draw(&mut self, layer: LayerId, _: &Scene) -> anyhow::Result<()> {
@@ -411,6 +473,7 @@ mod tests {
             width: Length::Auto,
             height: Length::Auto,
             entrance: None,
+            retreat: None,
             widget: Box::new(MinuteDisplay::default()),
         }
     }

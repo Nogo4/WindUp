@@ -1,6 +1,7 @@
 //! The bar: a strip along one edge of the screen holding modules in three slots (left, center,
 //! right). Each module is a `Widget` of its own, drawn in the area the bar gives it.
 
+mod autohide;
 mod style;
 mod tasks;
 mod workspaces;
@@ -9,10 +10,13 @@ use std::collections::HashSet;
 use std::time::Duration;
 
 use super::popup::{MenuStyle, TooltipStyle};
-use super::{Component, Entrance, Response, Widget};
-use crate::config::{BarConfig, Edge, EdgeAlign, Length, ModuleKind, Position, Sides, Width};
-use crate::model::{State, Topic};
+use super::{Component, Entrance, Response, Retreat, Widget};
+use crate::config::{
+    BarConfig, Edge, EdgeAlign, HideMode, Length, ModuleKind, Position, Sides, Width,
+};
+use crate::model::{Monitor, State, Topic};
 use crate::render::*;
+use autohide::AutoHide;
 use style::Style;
 
 /// Index of each slot in `Bar::slots`.
@@ -50,6 +54,8 @@ pub struct Bar {
     /// Resizing the window at every frame would cost too much: it is resized once at the start
     /// and once at the end, the background moving inside it.
     hold: f32,
+    /// `None` when it never goes away.
+    autohide: Option<AutoHide>,
     slots: [Vec<Box<dyn Widget>>; 3],
     /// What any of the modules subscribes to.
     topics: &'static [Topic],
@@ -58,8 +64,8 @@ pub struct Bar {
 }
 
 impl Bar {
-    /// `screen` is the monitor the bar spans, in DIPs; `monitor` its device name.
-    pub fn component(config: BarConfig, screen: Rect, monitor: &str) -> Component {
+    /// `screen` is the monitor the bar spans, in DIPs.
+    pub fn component(config: BarConfig, screen: Rect, monitor: &Monitor) -> Component {
         let room = (screen.width - config.margin.horizontal()).max(0.0);
         let sizing = match config.width {
             Width::Span(span) => Sizing::Fixed(span.resolve(room)),
@@ -75,15 +81,21 @@ impl Bar {
             (RIGHT, &config.right),
         ] {
             for &kind in kinds {
-                slots[slot].push(module(kind, &config, monitor));
+                slots[slot].push(module(kind, &config, &monitor.name));
             }
         }
-        let topics: HashSet<Topic> = slots
+        let autohide = (config.autohide.mode != HideMode::Never)
+            .then(|| AutoHide::new(&config.autohide, monitor.bounds, config.edge));
+        let mut topics: HashSet<Topic> = slots
             .iter()
             .flatten()
             .flat_map(|module| module.subscriptions())
             .copied()
             .collect();
+        if autohide.is_some() && config.autohide.edge {
+            // Where the pointer is.
+            topics.insert(Topic::Mouse);
+        }
         let bar = Self {
             radius: config.radius,
             background: config.background,
@@ -97,6 +109,7 @@ impl Bar {
             resize: config.resize,
             shown: None,
             hold: 0.0,
+            autohide,
             slots,
             // Built once per bar, which lives as long as WindUp: leaking it is how the bar
             // gets the `'static` list every widget hands out.
@@ -120,6 +133,11 @@ impl Bar {
             entrance: Some(Entrance {
                 duration: Duration::from_millis(config.animation.duration),
                 easing: config.animation.easing,
+            }),
+            retreat: (config.autohide.mode != HideMode::Never).then(|| Retreat {
+                peek: config.autohide.peek,
+                duration: Duration::from_millis(config.autohide.animation.duration),
+                easing: config.autohide.animation.easing,
             }),
             widget: Box::new(bar),
         }
@@ -293,7 +311,15 @@ impl Widget for Bar {
             changed |= self.shown != Some(target);
             self.shown = Some(target);
         }
+        // A wait needs frames, which come after a change.
+        if let Some(autohide) = &mut self.autohide {
+            changed |= autohide.update(state);
+        }
         changed
+    }
+
+    fn hidden(&self) -> bool {
+        self.autohide.as_ref().is_some_and(AutoHide::hidden)
     }
 
     fn render(&self, area: Rect) -> Scene {
@@ -312,7 +338,9 @@ impl Widget for Bar {
     }
 
     fn animating(&self) -> bool {
-        self.gliding() || self.slots.iter().flatten().any(|module| module.animating())
+        self.gliding()
+            || self.autohide.as_ref().is_some_and(AutoHide::waiting)
+            || self.slots.iter().flatten().any(|module| module.animating())
     }
 
     fn interactive(&self) -> bool {
@@ -330,6 +358,9 @@ impl Widget for Bar {
                 redraw: self.step(elapsed),
                 ..Response::default()
             };
+            if let Some(autohide) = &mut self.autohide {
+                autohide.step(elapsed);
+            }
             for (slot, index, rect) in layout {
                 let module = self.module_mut((slot, index));
                 if module.animating() {
@@ -347,6 +378,9 @@ impl Widget for Bar {
                 return Response::default();
             };
             return self.module_mut((slot, index)).pointer(input, rect);
+        }
+        if let Some(autohide) = &mut self.autohide {
+            autohide.pointer(input.kind != InputKind::Leave);
         }
         let under = match input.kind {
             InputKind::Leave => None,
@@ -389,8 +423,9 @@ impl Widget for Bar {
 mod tests {
     use super::*;
     use crate::components::Action;
+    use crate::config::AutohideConfig;
     use crate::config::Span;
-    use crate::model::{AppId, MouseButton, Task, WindowId};
+    use crate::model::{AppId, MouseButton, PixelRect, Point, Task, WindowId};
 
     const SCREEN: Rect = Rect {
         x: 0.0,
@@ -399,8 +434,24 @@ mod tests {
         height: 1080.0,
     };
 
+    fn monitor() -> Monitor {
+        let bounds = PixelRect {
+            left: 0,
+            top: 0,
+            right: 1920,
+            bottom: 1080,
+        };
+        Monitor {
+            name: "A".into(),
+            bounds,
+            work_area: bounds,
+            dpi: 96,
+            primary: true,
+        }
+    }
+
     fn bar(config: BarConfig) -> Component {
-        Bar::component(config, SCREEN, "A")
+        Bar::component(config, SCREEN, &monitor())
     }
 
     /// A module of a fixed width that shows nothing.
@@ -532,6 +583,7 @@ mod tests {
             resize: 200,
             shown: None,
             hold: 0.0,
+            autohide: None,
             slots: Default::default(),
             topics: &[],
             hovered: None,
@@ -705,6 +757,33 @@ mod tests {
         let mut bar = bar(config);
         bar.update(&with_tasks(&[1]));
         bar.update(&with_tasks(&[1, 2]));
+        assert!(!bar.animating());
+    }
+
+    #[test]
+    fn an_autohide_bar_goes_away_and_comes_back_at_the_edge() {
+        let config = BarConfig {
+            autohide: AutohideConfig {
+                mode: HideMode::Always,
+                ..AutohideConfig::default()
+            },
+            ..BarConfig::default()
+        };
+        let mut bar = bar(config);
+        assert!(bar.subscriptions().contains(&Topic::Mouse));
+        assert!(!bar.hidden());
+        settle(&mut bar);
+        assert!(bar.hidden());
+        let at_edge = State {
+            cursor: Some(Point { x: 500, y: 1079 }),
+            ..State::default()
+        };
+        assert!(bar.update(&at_edge));
+        settle(&mut bar);
+        assert!(!bar.hidden());
+        // Over the bar, it stays.
+        bar.pointer(LayerInput::at(InputKind::Move, 500.0, 20.0));
+        bar.update(&State::default());
         assert!(!bar.animating());
     }
 

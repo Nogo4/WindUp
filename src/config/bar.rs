@@ -40,8 +40,9 @@ pub struct BarConfig {
     pub align: EdgeAlign,
     /// Milliseconds an `auto` bar takes to grow or shrink to its modules. 0: at once.
     pub resize: u64,
-    /// Maximized windows stop before the bar instead of going under it.
+    /// Maximized windows stop before the bar instead of going under it. Not with `autohide`.
     pub reserve: bool,
+    pub autohide: AutohideConfig,
     #[serde(deserialize_with = "positive")]
     pub height: f32,
     /// Between the bar and the screen edges: 0 makes it flush, more makes it float. Of top
@@ -90,6 +91,7 @@ impl Default for BarConfig {
             align: EdgeAlign::Center,
             resize: 200,
             reserve: false,
+            autohide: AutohideConfig::default(),
             height: 48.0,
             margin: Sides::all(0.0),
             radius: 0.0,
@@ -121,6 +123,48 @@ impl BarConfig {
     /// and the margin on its other side.
     pub fn reserved(&self) -> f32 {
         self.height + self.margin.top + self.margin.bottom
+    }
+}
+
+/// When the bar puts itself away.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum HideMode {
+    Never,
+    /// Whenever the pointer is not over it.
+    Always,
+}
+
+/// `[bar.autohide]`: the bar slides away past its edge and comes back when wanted.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct AutohideConfig {
+    pub mode: HideMode,
+    /// The pointer pushed against the bar's screen edge brings it back.
+    pub edge: bool,
+    /// DIPs left on screen once it is away, to see where it is.
+    #[serde(deserialize_with = "non_negative")]
+    pub peek: f32,
+    /// Milliseconds the pointer rests at the edge before the bar comes out.
+    pub show_delay: u64,
+    /// Milliseconds after the pointer left the bar before it goes away.
+    pub hide_delay: u64,
+    pub animation: AnimationConfig,
+}
+
+impl Default for AutohideConfig {
+    fn default() -> Self {
+        Self {
+            mode: HideMode::Never,
+            edge: true,
+            peek: 0.0,
+            show_delay: 150,
+            hide_delay: 600,
+            animation: AnimationConfig {
+                duration: 200,
+                easing: Easing::EaseOutCubic,
+            },
+        }
     }
 }
 
@@ -512,6 +556,22 @@ mod tests {
     }
 
     #[test]
+    fn reads_the_autohide_keys() {
+        let b = bar(r##"
+            [bar.autohide]
+            mode = "always"
+            edge = false
+            peek = 3
+            hide_delay = 1000
+            "##);
+        let autohide = &b.autohide;
+        assert_eq!(autohide.mode, HideMode::Always);
+        assert!(!autohide.edge);
+        assert_eq!((autohide.peek, autohide.hide_delay), (3.0, 1000));
+        assert_eq!(autohide.show_delay, AutohideConfig::default().show_delay);
+    }
+
+    #[test]
     fn sides_are_a_number_or_a_table() {
         let b = bar(r##"
             [bar]
@@ -575,6 +635,8 @@ mod tests {
             "[bar]\nwidth = \"wide\"",
             "[bar]\nalign = \"left\"",
             "[bar]\nmin_width = \"auto\"",
+            "[bar.autohide]\nmode = \"sometimes\"",
+            "[bar.autohide]\npeek = -1",
             "[bar]\nmax_width = -1",
             "[bar]\nright = [\"clock\"]",
             "[bar.tasks]\nradius = -1",

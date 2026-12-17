@@ -1,0 +1,199 @@
+//! Puts the bar away when the pointer leaves it, and brings it back when the pointer reaches
+//! the screen edge it sits against.
+
+use std::time::Duration;
+
+use crate::config::{AutohideConfig, Edge};
+use crate::model::{PixelRect, Point, State};
+
+pub struct AutoHide {
+    /// The pointer at the edge brings the bar back.
+    edge_trigger: bool,
+    show_delay: Duration,
+    hide_delay: Duration,
+    /// The monitor, in physical pixels like the pointer.
+    monitor: PixelRect,
+    edge: Edge,
+    shown: bool,
+    /// The pointer is over the bar's layer.
+    inside: bool,
+    /// The pointer touches the screen edge.
+    at_edge: bool,
+    /// Time left before `shown` changes to what is wanted.
+    wait: Option<Duration>,
+}
+
+impl AutoHide {
+    /// Starts shown, then goes away after the hide delay unless the pointer comes over it.
+    pub fn new(config: &AutohideConfig, monitor: PixelRect, edge: Edge) -> Self {
+        let mut autohide = Self {
+            edge_trigger: config.edge,
+            show_delay: Duration::from_millis(config.show_delay),
+            hide_delay: Duration::from_millis(config.hide_delay),
+            monitor,
+            edge,
+            shown: true,
+            inside: false,
+            at_edge: false,
+            wait: None,
+        };
+        autohide.settle();
+        autohide
+    }
+
+    pub fn hidden(&self) -> bool {
+        !self.shown
+    }
+
+    pub fn waiting(&self) -> bool {
+        self.wait.is_some()
+    }
+
+    /// Reads the pointer. Returns whether a wait started, which needs frames to count down.
+    pub fn update(&mut self, state: &State) -> bool {
+        self.at_edge = self.edge_trigger
+            && state
+                .cursor
+                .is_some_and(|cursor| touches(self.monitor, self.edge, cursor));
+        let waited = self.waiting();
+        self.settle();
+        !waited && self.waiting()
+    }
+
+    /// The pointer moved over the layer (`true`) or left it.
+    pub fn pointer(&mut self, inside: bool) {
+        self.inside = inside;
+        self.settle();
+    }
+
+    /// Counts the wait down. Returns whether the bar was put away or brought back.
+    pub fn step(&mut self, elapsed: Duration) -> bool {
+        let Some(left) = self.wait else {
+            return false;
+        };
+        if elapsed < left {
+            self.wait = Some(left - elapsed);
+            return false;
+        }
+        self.wait = None;
+        self.shown = !self.shown;
+        true
+    }
+
+    fn wanted(&self) -> bool {
+        self.inside || self.at_edge
+    }
+
+    /// Starts the wait when what is wanted differs from what is shown, cancels it otherwise. A
+    /// wait already running keeps counting: moving along the edge does not restart it.
+    fn settle(&mut self) {
+        if self.wanted() == self.shown {
+            self.wait = None;
+        } else if self.wait.is_none() {
+            self.wait = Some(if self.wanted() {
+                self.show_delay
+            } else {
+                self.hide_delay
+            });
+        }
+    }
+}
+
+/// Whether the pointer is on the outermost row of pixels of `monitor` along `edge`: where it
+/// stops when pushed against the edge.
+fn touches(monitor: PixelRect, edge: Edge, at: Point) -> bool {
+    let along = (monitor.left..monitor.right).contains(&at.x);
+    along
+        && match edge {
+            Edge::Top => at.y <= monitor.top,
+            Edge::Bottom => at.y >= monitor.bottom - 1,
+        }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::HideMode;
+
+    const MONITOR: PixelRect = PixelRect {
+        left: 0,
+        top: 0,
+        right: 1920,
+        bottom: 1080,
+    };
+
+    fn autohide() -> AutoHide {
+        let config = AutohideConfig {
+            mode: HideMode::Always,
+            show_delay: 100,
+            hide_delay: 500,
+            ..AutohideConfig::default()
+        };
+        AutoHide::new(&config, MONITOR, Edge::Bottom)
+    }
+
+    fn cursor(x: i32, y: i32) -> State {
+        State {
+            cursor: Some(Point { x, y }),
+            ..State::default()
+        }
+    }
+
+    const MS: fn(u64) -> Duration = Duration::from_millis;
+
+    #[test]
+    fn goes_away_after_the_hide_delay() {
+        let mut bar = autohide();
+        assert!(!bar.hidden() && bar.waiting());
+        assert!(!bar.step(MS(400)));
+        assert!(bar.step(MS(100)));
+        assert!(bar.hidden() && !bar.waiting());
+    }
+
+    #[test]
+    fn comes_back_when_the_pointer_rests_at_the_edge() {
+        let mut bar = autohide();
+        bar.step(MS(500));
+        assert!(bar.update(&cursor(900, 1079)), "a wait starts");
+        assert!(!bar.step(MS(50)));
+        // Moving along the edge keeps the wait going.
+        assert!(!bar.update(&cursor(950, 1079)));
+        assert!(bar.step(MS(50)));
+        assert!(!bar.hidden());
+    }
+
+    #[test]
+    fn leaving_the_edge_early_cancels() {
+        let mut bar = autohide();
+        bar.step(MS(500));
+        bar.update(&cursor(900, 1079));
+        bar.update(&cursor(900, 1000));
+        assert!(!bar.waiting());
+        assert!(!bar.step(MS(1000)));
+        assert!(bar.hidden());
+    }
+
+    #[test]
+    fn stays_while_the_pointer_is_over_it() {
+        let mut bar = autohide();
+        bar.pointer(true);
+        assert!(!bar.waiting());
+        bar.pointer(false);
+        assert!(bar.waiting());
+    }
+
+    #[test]
+    fn only_the_edge_of_its_own_monitor_counts() {
+        let mut bar = autohide();
+        bar.step(MS(500));
+        assert!(!bar.update(&cursor(2500, 1079)));
+        assert!(!bar.update(&cursor(900, 0)));
+        let config = AutohideConfig {
+            edge: false,
+            ..AutohideConfig::default()
+        };
+        let mut no_edge = AutoHide::new(&config, MONITOR, Edge::Bottom);
+        no_edge.step(MS(600));
+        assert!(!no_edge.update(&cursor(900, 1079)));
+    }
+}

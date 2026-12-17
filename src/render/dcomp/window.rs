@@ -134,6 +134,19 @@ pub fn place(hwnd: HWND, x: i32, y: i32, width: i32, height: i32) -> windows::co
     }
 }
 
+/// Adds or removes `WS_EX_TRANSPARENT`, which lets clicks through a layered window.
+pub fn set_click_through(hwnd: HWND, through: bool) {
+    unsafe {
+        let style = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
+        let style = if through {
+            style | WS_EX_TRANSPARENT.0
+        } else {
+            style & !WS_EX_TRANSPARENT.0
+        };
+        SetWindowLongW(hwnd, GWL_EXSTYLE, style as i32);
+    }
+}
+
 pub fn destroy(hwnd: HWND) {
     unsafe {
         if let Err(e) = DestroyWindow(hwnd) {

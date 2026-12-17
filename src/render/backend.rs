@@ -26,6 +26,8 @@ pub trait Backend: TextMeasurer {
     fn resize_layer(&mut self, layer: LayerId, bounds: Rect) -> anyhow::Result<()>;
     /// Takes the layer off the screen. Its id may be given to a new layer.
     fn remove_layer(&mut self, layer: LayerId);
+    /// Lets clicks go through the layer to the windows underneath, or catches them again.
+    fn set_passive(&mut self, layer: LayerId, passive: bool);
     fn draw(&mut self, layer: LayerId, scene: &Scene) -> anyhow::Result<()>;
     fn animate(&mut self, layer: LayerId, animation: &Animation) -> anyhow::Result<()>;
     /// Makes every change since the last commit visible at once.

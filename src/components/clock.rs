@@ -60,6 +60,7 @@ impl Clock {
                 duration: Duration::from_millis(config.animation.duration),
                 easing: config.animation.easing,
             }),
+            retreat: None,
             widget: Box::new(clock),
         })
     }

@@ -31,6 +31,12 @@ pub trait Widget {
         false
     }
 
+    /// Whether it is put away: the component then slides out past its edge, as set by its
+    /// `Retreat`, and lets clicks through.
+    fn hidden(&self) -> bool {
+        false
+    }
+
     /// Whether it is moving towards where it should be: it then gets `InputKind::Frame` at each frame
     /// the screen shows, until it stops.
     fn animating(&self) -> bool {
@@ -89,6 +95,15 @@ pub struct Entrance {
     pub easing: Easing,
 }
 
+/// How a component that puts itself away slides out and back.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Retreat {
+    /// DIPs left on screen once away.
+    pub peek: f32,
+    pub duration: Duration,
+    pub easing: Easing,
+}
+
 /// An element on screen. Where it sits and how big it is work the same for every kind of
 /// element; what it shows is up to its widget.
 pub struct Component {
@@ -103,6 +118,8 @@ pub struct Component {
     pub width: Length,
     pub height: Length,
     pub entrance: Option<Entrance>,
+    /// `None`: it never puts itself away.
+    pub retreat: Option<Retreat>,
     pub widget: Box<dyn Widget>,
 }
 
@@ -121,6 +138,29 @@ impl Component {
 
     pub fn interactive(&self) -> bool {
         self.widget.interactive()
+    }
+
+    pub fn hidden(&self) -> bool {
+        self.retreat.is_some() && self.widget.hidden()
+    }
+
+    /// The slide of the layer from the offset `from` to where it is when `hidden` or not:
+    /// past its edge but for the peek, or in place.
+    pub fn retreat(&self, from: f32, hidden: bool) -> Option<Animation> {
+        let retreat = self.retreat?;
+        let away = (self.edge_margin() + self.size().height - retreat.peek).max(0.0);
+        let to = match (hidden, self.at_top()) {
+            (false, _) => 0.0,
+            (true, true) => -away,
+            (true, false) => away,
+        };
+        Some(Animation {
+            property: AnimatedProperty::OffsetY,
+            from,
+            to,
+            duration: retreat.duration,
+            easing: retreat.easing,
+        })
     }
 
     pub fn animating(&self) -> bool {
@@ -266,6 +306,7 @@ mod tests {
                 duration: Duration::from_millis(250),
                 easing: Easing::Linear,
             }),
+            retreat: None,
             widget: Box::new(Blank),
         }
     }
@@ -346,6 +387,23 @@ mod tests {
     fn slides_in_from_its_edge() {
         assert_eq!(at(Position::TopLeft).entrance().unwrap().from, -40.0);
         assert_eq!(at(Position::BottomLeft).entrance().unwrap().from, 40.0);
+    }
+
+    #[test]
+    fn retreats_past_its_edge_but_for_the_peek() {
+        let mut component = at(Position::BottomCenter);
+        assert!(component.retreat(0.0, true).is_none(), "no retreat set");
+        component.retreat = Some(Retreat {
+            peek: 4.0,
+            duration: Duration::from_millis(200),
+            easing: Easing::Linear,
+        });
+        // 10 of margin and 30 high, 4 left in sight.
+        assert_eq!(component.retreat(0.0, true).unwrap().to, 36.0);
+        assert_eq!(component.retreat(20.0, false).unwrap().from, 20.0);
+        assert_eq!(component.retreat(20.0, false).unwrap().to, 0.0);
+        component.position = Position::TopLeft;
+        assert_eq!(component.retreat(0.0, true).unwrap().to, -36.0);
     }
 
     #[test]

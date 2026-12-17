@@ -98,6 +98,12 @@ impl Backend for DCompBackend {
         }
     }
 
+    fn set_passive(&mut self, id: LayerId, passive: bool) {
+        if let Ok(layer) = self.layer(id) {
+            window::set_click_through(layer.hwnd, passive);
+        }
+    }
+
     fn set_timer(&mut self, id: LayerId, delay: Duration) {
         if let Ok(layer) = self.layer(id) {
             window::set_timer(layer.hwnd, delay.as_millis().min(u32::MAX as u128) as u32);
@@ -125,6 +131,16 @@ impl Backend for DCompBackend {
         // DirectComposition offsets are in pixels. The curve is expressed in seconds:
         // value(t) = from + Δ·(c0 + c1·u + c2·u² + c3·u³), u = t / T, expanded in powers of t.
         let (from, to) = (animation.from * self.scale, animation.to * self.scale);
+        // The curve divides by the duration: an instant change is a plain value.
+        if animation.duration.is_zero() {
+            unsafe {
+                match animation.property {
+                    AnimatedProperty::OffsetX => layer.visual.SetOffsetX2(to)?,
+                    AnimatedProperty::OffsetY => layer.visual.SetOffsetY2(to)?,
+                }
+            }
+            return Ok(());
+        }
         let delta = to - from;
         let duration = animation.duration.as_secs_f32();
         let [c0, c1, c2, c3] = animation.easing.cubic();

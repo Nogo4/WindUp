@@ -2,7 +2,7 @@ use std::collections::HashSet;
 
 use super::{
     AudioDevice, BluetoothDevice, Connection, Disk, Event, KeyboardLayout, LocalTime, LockKeys,
-    MediaSession, MediaSessionId, Memory, Notification, Pin, PowerSource, RadioState, Task,
+    MediaSession, MediaSessionId, Memory, Notification, Pin, Point, PowerSource, RadioState, Task,
     Throughput, Volume, WifiConnection, WindowId, WorkspaceInfo,
 };
 
@@ -48,6 +48,8 @@ pub struct State {
     pub media_sessions: Vec<MediaSession>,
     /// The player Windows shows first.
     pub media_current: Option<MediaSessionId>,
+    /// Where the pointer is, in physical pixels. `None` until it first moved.
+    pub cursor: Option<Point>,
 }
 
 impl State {
@@ -62,6 +64,7 @@ impl State {
     pub fn apply(&mut self, event: &Event) {
         match event {
             Event::Tick(time) => self.time = Some(*time),
+            Event::MouseMoved(at) | Event::MouseButton { at, .. } => self.cursor = Some(*at),
             Event::Tasks(tasks) => self.tasks = tasks.clone(),
             Event::Pins(pins) => self.pins = pins.clone(),
             Event::WindowFocused(window) => {
@@ -163,9 +166,7 @@ impl State {
             | Event::KeyDown(_)
             | Event::KeyUp(_)
             | Event::Modifiers(_)
-            | Event::MouseButton { .. }
             | Event::MouseWheel { .. }
-            | Event::MouseMoved(_)
             | Event::Idle(_)
             | Event::WifiNetworks(_)
             | Event::AudioSession(_)
