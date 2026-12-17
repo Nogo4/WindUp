@@ -96,27 +96,32 @@ impl Bar {
         }
     }
 
+    /// The width of each module of `slot` that has something to show, as (index, width). A
+    /// module with nothing to show (no battery...) takes no room, not even its spacing.
+    fn widths(&self, slot: usize) -> Vec<(usize, f32)> {
+        self.slots[slot]
+            .iter()
+            .map(|module| module.natural_size().width)
+            .enumerate()
+            .filter(|&(_, width)| width > 0.0)
+            .collect()
+    }
+
+    /// How wide a row of these modules is, spacing included.
+    fn total(&self, widths: &[(usize, f32)]) -> f32 {
+        widths.iter().map(|(_, w)| w).sum::<f32>()
+            + (widths.len() as f32 - 1.0).max(0.0) * self.spacing
+    }
+
     /// Where each module draws, as (slot, index, area). Left modules start at the left edge,
-    /// right ones end at the right edge, center ones are centered on the bar.
+    /// right ones end at the right edge, center ones are centered on the bar as long as they
+    /// do not run into the others.
     fn layout(&self, area: Rect) -> Vec<(usize, usize, Rect)> {
         let inner = Rect {
             x: area.x + self.padding.left,
             y: area.y + self.padding.top,
             width: (area.width - self.padding.horizontal()).max(0.0),
             height: (area.height - self.padding.vertical()).max(0.0),
-        };
-        // A module with nothing to show (no battery...) takes no room, not even its spacing.
-        let widths = |slot: usize| -> Vec<(usize, f32)> {
-            self.slots[slot]
-                .iter()
-                .map(|module| module.natural_size().width)
-                .enumerate()
-                .filter(|&(_, width)| width > 0.0)
-                .collect()
-        };
-        let total = |widths: &[(usize, f32)]| -> f32 {
-            widths.iter().map(|(_, w)| w).sum::<f32>()
-                + (widths.len() as f32 - 1.0).max(0.0) * self.spacing
         };
         let mut placed = Vec::new();
         let mut row = |slot: usize, start: f32, widths: &[(usize, f32)]| {
@@ -132,16 +137,18 @@ impl Bar {
                 x += width + self.spacing;
             }
         };
-        let left = widths(LEFT);
+        let (left, center, right) = (self.widths(LEFT), self.widths(CENTER), self.widths(RIGHT));
+        let gap = |row: &[(usize, f32)]| if row.is_empty() { 0.0 } else { self.spacing };
+        let left_end = inner.x + self.total(&left) + gap(&left);
+        let right_start = inner.x + inner.width - self.total(&right);
+        let center_width = self.total(&center);
+        // Short of room, the left side wins: it is read first.
+        let center_start = (inner.x + (inner.width - center_width) / 2.0)
+            .min(right_start - gap(&right) - center_width)
+            .max(left_end);
         row(LEFT, inner.x, &left);
-        let center = widths(CENTER);
-        row(
-            CENTER,
-            inner.x + (inner.width - total(&center)) / 2.0,
-            &center,
-        );
-        let right = widths(RIGHT);
-        row(RIGHT, inner.x + inner.width - total(&right), &right);
+        row(CENTER, center_start, &center);
+        row(RIGHT, right_start, &right);
         placed
     }
 
@@ -401,10 +408,9 @@ mod tests {
         assert!(bar(empty).subscriptions().is_empty());
     }
 
-    #[test]
-    fn slots_are_placed_left_center_and_right() {
-        let fixed = |width: f32| -> Box<dyn Widget> { Box::new(Fixed(width)) };
-        let bar = Bar {
+    /// A bar without modules, 4 of padding and 6 of spacing.
+    fn test_bar() -> Bar {
+        Bar {
             radius: 0.0,
             background: Color::rgba(0, 0, 0, 1.0),
             border_width: 0.0,
@@ -412,14 +418,23 @@ mod tests {
             padding: Sides::all(4.0),
             spacing: 6.0,
             size: Size::default(),
+            slots: Default::default(),
+            topics: &[],
+            hovered: None,
+        }
+    }
+
+    #[test]
+    fn slots_are_placed_left_center_and_right() {
+        let fixed = |width: f32| -> Box<dyn Widget> { Box::new(Fixed(width)) };
+        let bar = Bar {
             // A module with nothing to show (width 0) takes no room, not even its spacing.
             slots: [
                 vec![fixed(50.0), fixed(0.0)],
                 vec![fixed(100.0)],
                 vec![fixed(30.0), fixed(0.0), fixed(20.0)],
             ],
-            topics: &[],
-            hovered: None,
+            ..test_bar()
         };
         let area = Rect {
             x: 0.0,
@@ -441,6 +456,37 @@ mod tests {
                 (RIGHT, 2, 1000.0 - 4.0 - 20.0),
             ]
         );
+    }
+
+    #[test]
+    fn center_never_runs_into_the_sides() {
+        let fixed = |width: f32| -> Box<dyn Widget> { Box::new(Fixed(width)) };
+        let bar = Bar {
+            slots: [vec![fixed(400.0)], vec![fixed(300.0)], vec![fixed(50.0)]],
+            ..test_bar()
+        };
+        let area = Rect {
+            x: 0.0,
+            y: 0.0,
+            width: 1000.0,
+            height: 48.0,
+        };
+        let center = |bar: &Bar| {
+            let placed = bar.layout(area);
+            placed
+                .iter()
+                .find(|(slot, ..)| *slot == CENTER)
+                .unwrap()
+                .2
+                .x
+        };
+        // Centered, it would start at 350, inside the left module (4 to 404).
+        assert_eq!(center(&bar), 4.0 + 400.0 + 6.0);
+        let bar = Bar {
+            slots: [vec![], vec![fixed(300.0)], vec![fixed(400.0)]],
+            ..bar
+        };
+        assert_eq!(center(&bar), 1000.0 - 4.0 - 400.0 - 6.0 - 300.0);
     }
 
     #[test]
