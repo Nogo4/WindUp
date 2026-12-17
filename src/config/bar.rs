@@ -8,9 +8,9 @@ use super::MonitorRef;
 use super::clock::{AnimationConfig, FontConfig};
 use super::validate::{
     hex_color, non_negative, optional_font_weight, optional_hex_color, optional_non_negative,
-    optional_positive, positive, sides,
+    optional_positive, positive, sides, span,
 };
-use super::{Edge, Sides};
+use super::{Edge, EdgeAlign, Sides, Span};
 use crate::render::{Color, Easing};
 
 /// What can be placed in the bar's `left`, `center` and `right` lists.
@@ -27,6 +27,11 @@ pub struct BarConfig {
     /// The monitors that get a bar (1 = leftmost, or a device name); empty: every monitor.
     pub monitors: Vec<MonitorRef>,
     pub edge: Edge,
+    /// DIPs, or a share of the room the margins leave.
+    #[serde(deserialize_with = "span")]
+    pub width: Span,
+    /// Where a bar narrower than the room the margins leave sits.
+    pub align: EdgeAlign,
     #[serde(deserialize_with = "positive")]
     pub height: f32,
     /// Between the bar and the screen edges: 0 makes it flush, more makes it float. Of top
@@ -68,6 +73,8 @@ impl Default for BarConfig {
         Self {
             monitors: Vec::new(),
             edge: Edge::Bottom,
+            width: Span::Percent(100.0),
+            align: EdgeAlign::Center,
             height: 48.0,
             margin: Sides::all(0.0),
             radius: 0.0,
@@ -455,6 +462,13 @@ mod tests {
     }
 
     #[test]
+    fn width_is_a_number_or_a_share() {
+        assert_eq!(bar("[bar]\nwidth = 900").width, Span::Fixed(900.0));
+        let b = bar("[bar]\nwidth = \"60%\"\nalign = \"end\"");
+        assert_eq!((b.width, b.align), (Span::Percent(60.0), EdgeAlign::End));
+    }
+
+    #[test]
     fn sides_are_a_number_or_a_table() {
         let b = bar(r##"
             [bar]
@@ -512,6 +526,11 @@ mod tests {
             "[bar]\nmargin = { left = -2 }",
             "[bar]\nmargin = { middle = 2 }",
             "[bar]\npadding = \"wide\"",
+            "[bar]\nwidth = 0",
+            "[bar]\nwidth = \"0%\"",
+            "[bar]\nwidth = \"120%\"",
+            "[bar]\nwidth = \"wide\"",
+            "[bar]\nalign = \"left\"",
             "[bar]\nright = [\"clock\"]",
             "[bar.tasks]\nradius = -1",
             "[bar.tasks]\nmulti_window = \"pile\"",

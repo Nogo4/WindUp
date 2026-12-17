@@ -4,7 +4,7 @@
 use serde::Deserialize;
 use serde::de::{self, Deserializer};
 
-use super::{Length, Sides};
+use super::{Length, Sides, Span};
 use crate::model::Shortcut;
 use crate::render::{Color, Easing};
 
@@ -51,6 +51,29 @@ pub fn length<'de, D: Deserializer<'de>>(d: D) -> Result<Length, D::Error> {
         ))),
         Raw::Number(value) if value > 0.0 => Ok(Length::Fixed(value)),
         Raw::Number(value) => Err(de::Error::custom(format!("{value} must be greater than 0"))),
+    }
+}
+
+/// A number of DIPs, or a share of the room like `"60%"`.
+pub fn span<'de, D: Deserializer<'de>>(d: D) -> Result<Span, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Raw {
+        Number(f32),
+        Word(String),
+    }
+    match Raw::deserialize(d).map_err(|_| de::Error::custom("expected a number or \"N%\""))? {
+        Raw::Number(value) if value > 0.0 => Ok(Span::Fixed(value)),
+        Raw::Number(value) => Err(de::Error::custom(format!("{value} must be greater than 0"))),
+        Raw::Word(word) => match word.strip_suffix('%').map(|n| n.trim().parse::<f32>()) {
+            Some(Ok(share)) if share > 0.0 && share <= 100.0 => Ok(Span::Percent(share)),
+            Some(Ok(_)) => Err(de::Error::custom(format!(
+                "`{word}` must be above 0% and at most 100%"
+            ))),
+            _ => Err(de::Error::custom(format!(
+                "`{word}` is not a size: use a number or \"N%\""
+            ))),
+        },
     }
 }
 

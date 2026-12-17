@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use super::popup::{MenuStyle, TooltipStyle};
 use super::{Component, Entrance, Response, Widget};
-use crate::config::{BarConfig, Edge, Length, ModuleKind, Position, Sides};
+use crate::config::{BarConfig, Edge, EdgeAlign, Length, ModuleKind, Position, Sides};
 use crate::model::{State, Topic};
 use crate::render::*;
 use style::Style;
@@ -39,7 +39,9 @@ impl Bar {
     /// `screen` is the monitor the bar spans, in DIPs; `monitor` its device name.
     pub fn component(config: BarConfig, screen: Rect, monitor: &str) -> Component {
         let size = Size {
-            width: (screen.width - config.margin.horizontal()).max(0.0),
+            width: config
+                .width
+                .resolve((screen.width - config.margin.horizontal()).max(0.0)),
             height: config.height,
         };
         let mut slots: [Vec<Box<dyn Widget>>; 3] = Default::default();
@@ -74,9 +76,13 @@ impl Bar {
         };
         Component {
             name: "bar".into(),
-            position: match config.edge {
-                Edge::Top => Position::TopCenter,
-                Edge::Bottom => Position::BottomCenter,
+            position: match (config.edge, config.align) {
+                (Edge::Top, EdgeAlign::Start) => Position::TopLeft,
+                (Edge::Top, EdgeAlign::Center) => Position::TopCenter,
+                (Edge::Top, EdgeAlign::End) => Position::TopRight,
+                (Edge::Bottom, EdgeAlign::Start) => Position::BottomLeft,
+                (Edge::Bottom, EdgeAlign::Center) => Position::BottomCenter,
+                (Edge::Bottom, EdgeAlign::End) => Position::BottomRight,
             },
             margin: config.margin,
             offset: [0.0, 0.0],
@@ -267,6 +273,7 @@ impl Widget for Bar {
 mod tests {
     use super::*;
     use crate::components::Action;
+    use crate::config::Span;
     use crate::model::{AppId, MouseButton, Task, WindowId};
 
     const SCREEN: Rect = Rect {
@@ -337,6 +344,48 @@ mod tests {
         assert_eq!((bounds.x, bounds.y, bounds.width), (10.0, 0.0, 1900.0));
         // The margin on the edge side belongs to the layer.
         assert_eq!(bounds.height, 58.0);
+    }
+
+    #[test]
+    fn width_is_a_share_of_the_room_between_the_margins() {
+        let config = BarConfig {
+            width: Span::Percent(50.0),
+            margin: Sides {
+                left: 20.0,
+                right: 100.0,
+                ..Sides::all(0.0)
+            },
+            ..BarConfig::default()
+        };
+        let bounds = bar(config).bounds(SCREEN);
+        // 1800 of room, from 20 to 1820.
+        assert_eq!((bounds.x, bounds.width), (20.0 + 450.0, 900.0));
+    }
+
+    #[test]
+    fn align_puts_a_narrow_bar_along_its_edge() {
+        let at = |align| {
+            let config = BarConfig {
+                width: Span::Fixed(600.0),
+                align,
+                margin: Sides::all(10.0),
+                ..BarConfig::default()
+            };
+            bar(config).bounds(SCREEN).x
+        };
+        assert_eq!(at(EdgeAlign::Start), 10.0);
+        assert_eq!(at(EdgeAlign::Center), 660.0);
+        assert_eq!(at(EdgeAlign::End), 1920.0 - 10.0 - 600.0);
+    }
+
+    #[test]
+    fn a_fixed_width_never_overflows_the_screen() {
+        let config = BarConfig {
+            width: Span::Fixed(5000.0),
+            margin: Sides::all(10.0),
+            ..BarConfig::default()
+        };
+        assert_eq!(bar(config).bounds(SCREEN).width, 1900.0);
     }
 
     #[test]

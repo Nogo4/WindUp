@@ -23,7 +23,7 @@ pub use bar::{
 pub use binds::{Bind, BindAction};
 pub use clock::ClockConfig;
 pub use hide::HideConfig;
-pub use layout::{Edge, Length, Position, Sides};
+pub use layout::{Edge, EdgeAlign, Length, Position, Sides, Span};
 pub use load::load;
 pub use notifications::NotificationsConfig;
 pub use paths::default_path;
