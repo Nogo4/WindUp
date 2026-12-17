@@ -140,9 +140,7 @@ impl App {
             actions.extend(response.action);
         }
         for index in dirty {
-            let component = &self.mounted[index].component;
-            let (scene, name) = (component.render(), component.name.clone());
-            changed |= self.draw(self.mounted[index].layer, &scene, &name);
+            changed |= self.redraw(index);
         }
         self.commit(changed);
         actions
@@ -160,11 +158,27 @@ impl App {
             if !component.subscriptions().contains(&topic) || !component.update(&self.state) {
                 continue;
             }
-            let (scene, name) = (component.render(), component.name.clone());
-            changed |= self.draw(self.mounted[i].layer, &scene, &name);
+            changed |= self.redraw(i);
             self.next_frame(i);
         }
         self.commit(changed);
+    }
+
+    /// Draws a mounted component again, first moving its layer if its size or place changed
+    /// (an `auto` width whose content grew). Returns whether it was drawn.
+    fn redraw(&mut self, index: usize) -> bool {
+        let mounted = &mut self.mounted[index];
+        let bounds = mounted.component.bounds(mounted.screen);
+        if bounds != mounted.bounds {
+            match self.backend.resize_layer(mounted.layer, bounds) {
+                Ok(()) => mounted.bounds = bounds,
+                // Drawn anyway at its old size: cut, but still up to date.
+                Err(e) => log::error!("resizing {}: {e:#}", mounted.component.name),
+            }
+        }
+        let mounted = &self.mounted[index];
+        let (scene, name) = (mounted.component.render(), mounted.component.name.clone());
+        self.draw(mounted.layer, &scene, &name)
     }
 
     /// Asks for the next frame while the component moves.
@@ -307,10 +321,11 @@ mod tests {
     use crate::model::LocalTime;
     use crate::render::{Animation, Scene, Size, TextMeasurer, TextStyle};
 
-    /// Records how many times each layer was drawn.
+    /// Records how many times each layer was drawn, and where layers were moved.
     #[derive(Default)]
     struct FakeBackend {
         draws: Rc<RefCell<Vec<LayerId>>>,
+        resizes: Rc<RefCell<Vec<Rect>>>,
         layers: usize,
     }
 
@@ -324,6 +339,10 @@ mod tests {
         fn create_layer(&mut self, _: Rect, _: LayerKind) -> anyhow::Result<LayerId> {
             self.layers += 1;
             Ok(LayerId(self.layers - 1))
+        }
+        fn resize_layer(&mut self, _: LayerId, bounds: Rect) -> anyhow::Result<()> {
+            self.resizes.borrow_mut().push(bounds);
+            Ok(())
         }
         fn remove_layer(&mut self, _: LayerId) {}
         fn set_timer(&mut self, _: LayerId, _: std::time::Duration) {}
@@ -353,8 +372,13 @@ mod tests {
         fn subscriptions(&self) -> &'static [Topic] {
             &[Topic::Time]
         }
+        /// As wide as its digits, like a text.
         fn natural_size(&self) -> Size {
-            Size::default()
+            let digits = self.minute.map_or(0, |m| m.to_string().len());
+            Size {
+                width: 10.0 * digits as f32,
+                height: 20.0,
+            }
         }
         fn update(&mut self, state: &State) -> bool {
             let minute = state.time.map(|t| t.minute);
@@ -404,7 +428,7 @@ mod tests {
         let draws = Rc::new(RefCell::new(Vec::new()));
         let backend = FakeBackend {
             draws: draws.clone(),
-            layers: 0,
+            ..FakeBackend::default()
         };
         let mut app = App::new(Box::new(backend));
         app.mount(minutes(), Rect::default()).unwrap();
@@ -415,6 +439,23 @@ mod tests {
         app.handle(tick(1, 2));
         app.handle(tick(2, 0));
         assert_eq!(draws.borrow().len(), 3, "one draw per distinct minute");
+    }
+
+    #[test]
+    fn moves_the_layer_only_when_the_size_changes() {
+        let resizes = Rc::new(RefCell::new(Vec::new()));
+        let backend = FakeBackend {
+            resizes: resizes.clone(),
+            ..FakeBackend::default()
+        };
+        let mut app = App::new(Box::new(backend));
+        app.mount(minutes(), Rect::default()).unwrap();
+        app.handle(tick(5, 0));
+        app.handle(tick(6, 0));
+        app.handle(tick(10, 0));
+        let widths: Vec<f32> = resizes.borrow().iter().map(|r| r.width).collect();
+        // Empty, then one digit (5 and 6 alike), then two.
+        assert_eq!(widths, [10.0, 20.0]);
     }
 
     #[test]

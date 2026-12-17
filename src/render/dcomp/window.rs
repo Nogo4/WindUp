@@ -118,6 +118,22 @@ pub fn create(
     }
 }
 
+/// Moves and resizes the window without changing its place among the topmost windows nor
+/// activating it.
+pub fn place(hwnd: HWND, x: i32, y: i32, width: i32, height: i32) -> windows::core::Result<()> {
+    unsafe {
+        SetWindowPos(
+            hwnd,
+            None,
+            x,
+            y,
+            width,
+            height,
+            SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOOWNERZORDER,
+        )
+    }
+}
+
 pub fn destroy(hwnd: HWND) {
     unsafe {
         if let Err(e) = DestroyWindow(hwnd) {

@@ -77,6 +77,21 @@ impl Backend for DCompBackend {
         }
     }
 
+    fn resize_layer(&mut self, id: LayerId, bounds: Rect) -> anyhow::Result<()> {
+        let pixels = (
+            self.px(bounds.x),
+            self.px(bounds.y),
+            self.px(bounds.width),
+            self.px(bounds.height),
+        );
+        let layer = self
+            .layers
+            .get_mut(id.0)
+            .and_then(Option::as_mut)
+            .with_context(|| format!("unknown layer {id:?}"))?;
+        layer.place(&self.composition, pixels)
+    }
+
     fn remove_layer(&mut self, id: LayerId) {
         if let Some(slot) = self.layers.get_mut(id.0) {
             slot.take();

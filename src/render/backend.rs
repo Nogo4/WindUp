@@ -21,6 +21,9 @@ pub enum LayerKind {
 pub trait Backend: TextMeasurer {
     /// Creates a layer covering `bounds`, in screen DIPs.
     fn create_layer(&mut self, bounds: Rect, kind: LayerKind) -> anyhow::Result<LayerId>;
+    /// Moves the layer to `bounds`, in screen DIPs, resizing it if needed. What it showed may be
+    /// lost: draw it again before the next commit.
+    fn resize_layer(&mut self, layer: LayerId, bounds: Rect) -> anyhow::Result<()>;
     /// Takes the layer off the screen. Its id may be given to a new layer.
     fn remove_layer(&mut self, layer: LayerId);
     fn draw(&mut self, layer: LayerId, scene: &Scene) -> anyhow::Result<()>;

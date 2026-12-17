@@ -17,6 +17,8 @@ pub struct Layer {
     _target: IDCompositionTarget,
     pub visual: IDCompositionVisual2,
     pub surface: IDCompositionSurface,
+    /// The surface's size, in physical pixels.
+    size: (i32, i32),
     /// For a popup: the window that had the focus before it took it.
     previous_focus: Option<HWND>,
 }
@@ -51,6 +53,7 @@ impl Layer {
                 _target: target,
                 visual,
                 surface,
+                size: (width, height),
                 previous_focus,
             }),
             Err(e) => {
@@ -58,6 +61,33 @@ impl Layer {
                 Err(e.into())
             }
         }
+    }
+}
+
+impl Layer {
+    /// Moves the window to the given position and size, in physical pixels.
+    pub fn place(
+        &mut self,
+        device: &IDCompositionDesktopDevice,
+        (x, y, width, height): (i32, i32, i32, i32),
+    ) -> anyhow::Result<()> {
+        // A DirectComposition surface cannot change size: a new one replaces it, shown from
+        // the next commit on.
+        if (width, height) != self.size {
+            unsafe {
+                let surface = device.CreateSurface(
+                    width.max(1) as u32,
+                    height.max(1) as u32,
+                    DXGI_FORMAT_B8G8R8A8_UNORM,
+                    DXGI_ALPHA_MODE_PREMULTIPLIED,
+                )?;
+                self.visual.SetContent(&surface)?;
+                self.surface = surface;
+            }
+            self.size = (width, height);
+        }
+        window::place(self.hwnd, x, y, width, height)?;
+        Ok(())
     }
 }
 
