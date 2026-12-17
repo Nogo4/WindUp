@@ -37,6 +37,11 @@ pub trait Widget {
         false
     }
 
+    /// Asked to put itself away, or to come back and stay out. Returns whether it reacts.
+    fn toggle_hidden(&mut self) -> bool {
+        false
+    }
+
     /// Whether it is moving towards where it should be: it then gets `InputKind::Frame` at each frame
     /// the screen shows, until it stops.
     fn animating(&self) -> bool {
@@ -142,6 +147,10 @@ impl Component {
 
     pub fn hidden(&self) -> bool {
         self.retreat.is_some() && self.widget.hidden()
+    }
+
+    pub fn toggle_hidden(&mut self) -> bool {
+        self.retreat.is_some() && self.widget.toggle_hidden()
     }
 
     /// The slide of the layer from the offset `from` to where it is when `hidden` or not:

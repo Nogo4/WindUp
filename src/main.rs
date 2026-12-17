@@ -168,7 +168,7 @@ fn main() -> anyhow::Result<()> {
                 workspaces.on_event(&event);
             }
             if let Event::Shortcut(shortcut) = &event {
-                run_binds(&config.binds, *shortcut, workspaces.as_mut());
+                run_binds(&config.binds, *shortcut, workspaces.as_mut(), &mut app);
             }
             app.handle(event);
             if let Some(info) = workspaces.as_mut().and_then(WorkspaceManager::changed_info) {
@@ -187,7 +187,12 @@ fn main() -> anyhow::Result<()> {
 }
 
 /// Runs the actions of every bind on this shortcut, in the config's order.
-fn run_binds(binds: &[Bind], shortcut: Shortcut, mut workspaces: Option<&mut WorkspaceManager>) {
+fn run_binds(
+    binds: &[Bind],
+    shortcut: Shortcut,
+    mut workspaces: Option<&mut WorkspaceManager>,
+    app: &mut App,
+) {
     for bind in binds.iter().filter(|bind| bind.keys == shortcut) {
         // Consecutive placements are combined into one move: the window is moved
         // asynchronously, so reading its bounds back between two of them would be too early.
@@ -200,6 +205,10 @@ fn run_binds(binds: &[Bind], shortcut: Shortcut, mut workspaces: Option<&mut Wor
             if !placements.is_empty() {
                 platform::window::place_focused(&std::mem::take(&mut placements));
             }
+            if let BindAction::ToggleBar = action {
+                app.toggle_hidden();
+                continue;
+            }
             let Some(workspaces) = workspaces.as_deref_mut() else {
                 log::warn!("bind {}: workspaces need a [workspaces] section", bind.keys);
                 continue;
@@ -210,7 +219,7 @@ fn run_binds(binds: &[Bind], shortcut: Shortcut, mut workspaces: Option<&mut Wor
                     workspaces.move_to_workspace(target.clone(), *follow)
                 }
                 BindAction::ToggleSpecial(name) => workspaces.toggle_special(name),
-                BindAction::Place(_) => unreachable!("handled above"),
+                BindAction::Place(_) | BindAction::ToggleBar => unreachable!("handled above"),
             }
         }
         if !placements.is_empty() {

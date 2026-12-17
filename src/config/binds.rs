@@ -39,6 +39,8 @@ pub enum BindAction {
     MoveToWorkspace { target: Target, follow: bool },
     /// Opens or closes a special workspace on the focused monitor (`""` = the unnamed one).
     ToggleSpecial(String),
+    /// Puts every bar away, or brings them back and keeps them out.
+    ToggleBar,
 }
 
 impl<'de> Deserialize<'de> for Bind {
@@ -119,6 +121,7 @@ enum RawAction {
     ToggleSpecial {
         name: Option<String>,
     },
+    ToggleBar {},
 }
 
 impl RawAction {
@@ -142,6 +145,7 @@ impl RawAction {
             RawAction::ToggleSpecial { name } => {
                 return Ok(BindAction::ToggleSpecial(name.unwrap_or_default()));
             }
+            RawAction::ToggleBar {} => return Ok(BindAction::ToggleBar),
             RawAction::Move { to, by } => match (to, by) {
                 (Some([x, y]), None) => Placement::MoveTo {
                     x: x.amount()?,
@@ -345,7 +349,8 @@ mod tests {
              [[binds]]\nkeys = \"Win+Shift+2\"\naction = \"move-to-workspace-silent\"\nworkspace = \"+1\"\n\
              [[binds]]\nkeys = \"Win+S\"\naction = \"toggle-special\"\n\
              [[binds]]\nkeys = \"Win+Shift+S\"\naction = \"move-to-workspace\"\nworkspace = \"special:term\"\n\
-             [[binds]]\nkeys = \"Win+Tab\"\naction = \"workspace\"\nworkspace = \"previous\"\n",
+             [[binds]]\nkeys = \"Win+Tab\"\naction = \"workspace\"\nworkspace = \"previous\"\n\
+             [[binds]]\nkeys = \"Win+B\"\naction = \"toggle-bar\"\n",
         );
         let actions: Vec<_> = all.into_iter().map(|b| b.actions[0].clone()).collect();
         assert_eq!(
@@ -362,6 +367,7 @@ mod tests {
                     follow: true
                 },
                 BindAction::Workspace(Target::Previous),
+                BindAction::ToggleBar,
             ]
         );
         for bad in ["0", "\"zero\"", "\"+x\""] {

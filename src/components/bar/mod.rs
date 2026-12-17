@@ -54,8 +54,10 @@ pub struct Bar {
     /// Resizing the window at every frame would cost too much: it is resized once at the start
     /// and once at the end, the background moving inside it.
     hold: f32,
-    /// `None` when it never goes away.
+    /// `None` when it never goes away by itself.
     autohide: Option<AutoHide>,
+    /// Set by `toggle-bar`: put away (`true`), or kept out whatever the pointer does.
+    forced: Option<bool>,
     slots: [Vec<Box<dyn Widget>>; 3],
     /// What any of the modules subscribes to.
     topics: &'static [Topic],
@@ -110,6 +112,7 @@ impl Bar {
             shown: None,
             hold: 0.0,
             autohide,
+            forced: None,
             slots,
             // Built once per bar, which lives as long as WindUp: leaking it is how the bar
             // gets the `'static` list every widget hands out.
@@ -134,7 +137,8 @@ impl Bar {
                 duration: Duration::from_millis(config.animation.duration),
                 easing: config.animation.easing,
             }),
-            retreat: (config.autohide.mode != HideMode::Never).then(|| Retreat {
+            // Even a bar that never goes away by itself can be put away with `toggle-bar`.
+            retreat: Some(Retreat {
                 peek: config.autohide.peek,
                 duration: Duration::from_millis(config.autohide.animation.duration),
                 easing: config.autohide.animation.easing,
@@ -319,7 +323,21 @@ impl Widget for Bar {
     }
 
     fn hidden(&self) -> bool {
-        self.autohide.as_ref().is_some_and(AutoHide::hidden)
+        self.forced
+            .unwrap_or_else(|| self.autohide.as_ref().is_some_and(AutoHide::hidden))
+    }
+
+    fn toggle_hidden(&mut self) -> bool {
+        self.forced = match (self.hidden(), &mut self.autohide) {
+            (true, _) => Some(false),
+            // Kept out until now: back to coming and going with the pointer, starting away.
+            (false, Some(autohide)) => {
+                autohide.hide_now();
+                None
+            }
+            (false, None) => Some(true),
+        };
+        true
     }
 
     fn render(&self, area: Rect) -> Scene {
@@ -584,6 +602,7 @@ mod tests {
             shown: None,
             hold: 0.0,
             autohide: None,
+            forced: None,
             slots: Default::default(),
             topics: &[],
             hovered: None,
@@ -785,6 +804,37 @@ mod tests {
         bar.pointer(LayerInput::at(InputKind::Move, 500.0, 20.0));
         bar.update(&State::default());
         assert!(!bar.animating());
+    }
+
+    #[test]
+    fn toggle_puts_any_bar_away_and_back() {
+        let mut bar = bar(BarConfig::default());
+        assert!(bar.toggle_hidden());
+        assert!(bar.hidden());
+        bar.toggle_hidden();
+        assert!(!bar.hidden());
+    }
+
+    #[test]
+    fn toggle_keeps_an_autohide_bar_out_then_lets_it_go() {
+        let config = BarConfig {
+            autohide: AutohideConfig {
+                mode: HideMode::Always,
+                ..AutohideConfig::default()
+            },
+            ..BarConfig::default()
+        };
+        let mut bar = bar(config);
+        settle(&mut bar);
+        assert!(bar.hidden());
+        bar.toggle_hidden();
+        assert!(!bar.hidden());
+        // Out for good, even with the pointer elsewhere.
+        bar.pointer(LayerInput::at(InputKind::Leave, 0.0, 0.0));
+        settle(&mut bar);
+        assert!(!bar.hidden());
+        bar.toggle_hidden();
+        assert!(bar.hidden());
     }
 
     #[test]

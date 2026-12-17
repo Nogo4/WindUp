@@ -66,6 +66,15 @@ impl AutoHide {
         self.settle();
     }
 
+    /// Goes away at once, whatever the pointer does until it moves again.
+    pub fn hide_now(&mut self) {
+        self.shown = false;
+        self.wait = None;
+        // Its layer lets clicks through from now on: it will not hear the pointer leave.
+        self.inside = false;
+        self.at_edge = false;
+    }
+
     /// Counts the wait down. Returns whether the bar was put away or brought back.
     pub fn step(&mut self, elapsed: Duration) -> bool {
         let Some(left) = self.wait else {
@@ -180,6 +189,15 @@ mod tests {
         assert!(!bar.waiting());
         bar.pointer(false);
         assert!(bar.waiting());
+    }
+
+    #[test]
+    fn hide_now_forgets_the_pointer() {
+        let mut bar = autohide();
+        bar.pointer(true);
+        bar.hide_now();
+        assert!(bar.hidden() && !bar.waiting());
+        assert!(!bar.step(MS(1000)));
     }
 
     #[test]

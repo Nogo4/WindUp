@@ -198,6 +198,24 @@ impl App {
         self.draw(mounted.layer, &scene, &name)
     }
 
+    /// `toggle-bar`: every component that can be put away is, or comes back.
+    pub fn toggle_hidden(&mut self) {
+        let mut changed = false;
+        for index in 0..self.mounted.len() {
+            if self.mounted[index].component.toggle_hidden() {
+                self.next_frame(index);
+                changed = true;
+            }
+        }
+        if changed {
+            // Away, its menu and tooltip have nothing to belong to.
+            self.close_menu();
+            self.hide_tooltip();
+        }
+        changed |= self.sync_hidden();
+        self.commit(changed);
+    }
+
     /// Slides the components that were put away or brought back since the last call. One whose
     /// menu or tooltip is open stays out. Returns whether anything changed.
     fn sync_hidden(&mut self) -> bool {
