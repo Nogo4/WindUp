@@ -22,7 +22,9 @@ impl Style {
             background: module.background,
             foreground: module.foreground.unwrap_or(bar.foreground),
             // Nested corners look right when the inner radius is the outer one minus the gap.
-            radius: module.radius.unwrap_or((bar.radius - bar.padding).max(0.0)),
+            radius: module
+                .radius
+                .unwrap_or((bar.radius - bar.padding.smallest()).max(0.0)),
             padding: module.padding.unwrap_or(DEFAULT_PADDING),
             font: TextStyle {
                 family: module
@@ -49,13 +51,13 @@ impl Style {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::FontOverride;
+    use crate::config::{FontOverride, Sides};
 
     #[test]
     fn module_keys_win_over_the_bar() {
         let bar = BarConfig {
             radius: 12.0,
-            padding: 4.0,
+            padding: Sides::all(4.0),
             ..BarConfig::default()
         };
         let inherited = Style::resolve(&bar, &StyleOverride::default());

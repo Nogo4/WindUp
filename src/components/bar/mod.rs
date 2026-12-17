@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use super::popup::{MenuStyle, TooltipStyle};
 use super::{Component, Entrance, Response, Widget};
-use crate::config::{BarConfig, Edge, Length, ModuleKind, Position};
+use crate::config::{BarConfig, Edge, Length, ModuleKind, Position, Sides};
 use crate::model::{State, Topic};
 use crate::render::*;
 use style::Style;
@@ -25,7 +25,7 @@ pub struct Bar {
     background: Color,
     border_width: f32,
     border_color: Color,
-    padding: f32,
+    padding: Sides,
     spacing: f32,
     size: Size,
     slots: [Vec<Box<dyn Widget>>; 3],
@@ -39,7 +39,7 @@ impl Bar {
     /// `screen` is the monitor the bar spans, in DIPs; `monitor` its device name.
     pub fn component(config: BarConfig, screen: Rect, monitor: &str) -> Component {
         let size = Size {
-            width: (screen.width - 2.0 * config.margin).max(0.0),
+            width: (screen.width - config.margin.horizontal()).max(0.0),
             height: config.height,
         };
         let mut slots: [Vec<Box<dyn Widget>>; 3] = Default::default();
@@ -94,10 +94,10 @@ impl Bar {
     /// right ones end at the right edge, center ones are centered on the bar.
     fn layout(&self, area: Rect) -> Vec<(usize, usize, Rect)> {
         let inner = Rect {
-            x: area.x + self.padding,
-            y: area.y + self.padding,
-            width: (area.width - 2.0 * self.padding).max(0.0),
-            height: (area.height - 2.0 * self.padding).max(0.0),
+            x: area.x + self.padding.left,
+            y: area.y + self.padding.top,
+            width: (area.width - self.padding.horizontal()).max(0.0),
+            height: (area.height - self.padding.vertical()).max(0.0),
         };
         // A module with nothing to show (no battery...) takes no room, not even its spacing.
         let widths = |slot: usize| -> Vec<(usize, f32)> {
@@ -330,7 +330,7 @@ mod tests {
     fn margin_makes_it_float() {
         let config = BarConfig {
             edge: Edge::Top,
-            margin: 10.0,
+            margin: Sides::all(10.0),
             ..BarConfig::default()
         };
         let bounds = bar(config).bounds(SCREEN);
@@ -360,7 +360,7 @@ mod tests {
             background: Color::rgba(0, 0, 0, 1.0),
             border_width: 0.0,
             border_color: Color::rgba(0, 0, 0, 1.0),
-            padding: 4.0,
+            padding: Sides::all(4.0),
             spacing: 6.0,
             size: Size::default(),
             // A module with nothing to show (width 0) takes no room, not even its spacing.

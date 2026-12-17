@@ -8,7 +8,7 @@ use std::time::Duration;
 use anyhow::anyhow;
 
 use super::{Action, Component, Entrance, Response, Widget};
-use crate::config::{Align, GaugeConfig, Piece, Style, WidgetConfig, parse_format};
+use crate::config::{Align, GaugeConfig, Piece, Sides, Style, WidgetConfig, parse_format};
 use crate::model::{MouseButton, State, Topic};
 use crate::render::*;
 use reading::{Options, Reading};
@@ -222,7 +222,7 @@ impl SystemWidget {
         Ok(Component {
             name,
             position: config.position,
-            margin: config.margin,
+            margin: Sides::all(config.margin),
             offset: config.offset,
             width: config.width,
             height: config.height,

@@ -4,13 +4,13 @@
 
 use serde::Deserialize;
 
-use super::Edge;
 use super::MonitorRef;
 use super::clock::{AnimationConfig, FontConfig};
 use super::validate::{
     hex_color, non_negative, optional_font_weight, optional_hex_color, optional_non_negative,
-    optional_positive, positive,
+    optional_positive, positive, sides,
 };
+use super::{Edge, Sides};
 use crate::render::{Color, Easing};
 
 /// What can be placed in the bar's `left`, `center` and `right` lists.
@@ -29,9 +29,10 @@ pub struct BarConfig {
     pub edge: Edge,
     #[serde(deserialize_with = "positive")]
     pub height: f32,
-    /// Between the bar and the screen edges: 0 makes it flush, more makes it float.
-    #[serde(deserialize_with = "non_negative")]
-    pub margin: f32,
+    /// Between the bar and the screen edges: 0 makes it flush, more makes it float. Of top
+    /// and bottom, only the side of `edge` counts.
+    #[serde(deserialize_with = "sides")]
+    pub margin: Sides,
     #[serde(deserialize_with = "non_negative")]
     pub radius: f32,
     #[serde(deserialize_with = "hex_color")]
@@ -41,9 +42,9 @@ pub struct BarConfig {
     pub border_width: f32,
     #[serde(deserialize_with = "hex_color")]
     pub border_color: Color,
-    /// Between the bar's edges and its modules, on every side.
-    #[serde(deserialize_with = "non_negative")]
-    pub padding: f32,
+    /// Between the bar's edges and its modules.
+    #[serde(deserialize_with = "sides")]
+    pub padding: Sides,
     /// Between two modules of the same slot.
     #[serde(deserialize_with = "non_negative")]
     pub spacing: f32,
@@ -68,12 +69,12 @@ impl Default for BarConfig {
             monitors: Vec::new(),
             edge: Edge::Bottom,
             height: 48.0,
-            margin: 0.0,
+            margin: Sides::all(0.0),
             radius: 0.0,
             background: Color::rgba(0x1e, 0x1e, 0x2e, 0.85),
             border_width: 0.0,
             border_color: Color::rgba(0xff, 0xff, 0xff, 0.1),
-            padding: 4.0,
+            padding: Sides::all(4.0),
             spacing: 6.0,
             foreground: Color::rgba(0xcd, 0xd6, 0xf4, 1.0),
             font: FontConfig {
@@ -443,11 +444,33 @@ mod tests {
             center = []
             "##);
         assert_eq!(b.edge, Edge::Top);
-        assert_eq!((b.height, b.margin, b.radius), (36.0, 8.0, 12.0));
+        assert_eq!(
+            (b.height, b.margin, b.radius),
+            (36.0, Sides::all(8.0), 12.0)
+        );
         assert_eq!(b.background, Color::rgba(0, 0, 0, 1.0));
         assert_eq!(b.border_width, 1.0);
         assert_eq!(b.left, [ModuleKind::Tasks]);
         assert!(b.center.is_empty());
+    }
+
+    #[test]
+    fn sides_are_a_number_or_a_table() {
+        let b = bar(r##"
+            [bar]
+            margin = { bottom = 8, left = 12 }
+            padding = 2
+            "##);
+        assert_eq!(
+            b.margin,
+            Sides {
+                top: 0.0,
+                bottom: 8.0,
+                left: 12.0,
+                right: 0.0
+            }
+        );
+        assert_eq!(b.padding, Sides::all(2.0));
     }
 
     #[test]
@@ -486,6 +509,9 @@ mod tests {
             "[bar]\nheight = 0",
             "[bar]\nedge = \"left\"",
             "[bar]\nmargin = -2",
+            "[bar]\nmargin = { left = -2 }",
+            "[bar]\nmargin = { middle = 2 }",
+            "[bar]\npadding = \"wide\"",
             "[bar]\nright = [\"clock\"]",
             "[bar.tasks]\nradius = -1",
             "[bar.tasks]\nmulti_window = \"pile\"",

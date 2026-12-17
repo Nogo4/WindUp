@@ -9,7 +9,7 @@ pub mod widgets;
 
 use std::time::Duration;
 
-use crate::config::{Length, Position};
+use crate::config::{Length, Position, Sides};
 use crate::model::{AppId, State, Topic, WindowId};
 use crate::render::{AnimatedProperty, Animation, Easing, LayerInput, Rect, Scene, Size};
 pub use popup::{Menu, MenuItem, MenuRequest, Tip, TooltipRequest};
@@ -95,8 +95,9 @@ pub struct Component {
     /// Names the component in the logs.
     pub name: String,
     pub position: Position,
-    /// Between the component and the screen edges it is placed against.
-    pub margin: f32,
+    /// Between the component and the screen edges. Of top and bottom, only the side of the
+    /// edge it is placed against counts.
+    pub margin: Sides,
     /// Moves the layer from where `position` puts it, in DIPs: x to the right, y down.
     pub offset: [f32; 2],
     pub width: Length,
@@ -145,14 +146,17 @@ impl Component {
     pub fn bounds(&self, screen: Rect) -> Rect {
         let size = self.size();
         let margin = self.margin;
-        let height = margin + size.height;
+        let height = self.edge_margin() + size.height;
         let x = match self.position {
-            Position::TopLeft | Position::BottomLeft => screen.x + margin,
+            Position::TopLeft | Position::BottomLeft => screen.x + margin.left,
+            // Centered in the room the margins leave, so unequal margins move it aside.
             Position::TopCenter | Position::BottomCenter => {
-                screen.x + ((screen.width - size.width) / 2.0).round()
+                screen.x
+                    + margin.left
+                    + ((screen.width - margin.horizontal() - size.width) / 2.0).round()
             }
             Position::TopRight | Position::BottomRight => {
-                screen.x + screen.width - margin - size.width
+                screen.x + screen.width - margin.right - size.width
             }
         };
         let y = if self.at_top() {
@@ -173,7 +177,7 @@ impl Component {
         let size = self.size();
         Rect {
             x: 0.0,
-            y: if self.at_top() { self.margin } else { 0.0 },
+            y: if self.at_top() { self.margin.top } else { 0.0 },
             width: size.width,
             height: size.height,
         }
@@ -184,7 +188,7 @@ impl Component {
         if entrance.duration.is_zero() {
             return None;
         }
-        let distance = self.margin + self.size().height;
+        let distance = self.edge_margin() + self.size().height;
         Some(Animation {
             property: AnimatedProperty::OffsetY,
             from: if self.at_top() { -distance } else { distance },
@@ -192,6 +196,15 @@ impl Component {
             duration: entrance.duration,
             easing: entrance.easing,
         })
+    }
+
+    /// The margin between the component and the edge it is placed against.
+    fn edge_margin(&self) -> f32 {
+        if self.at_top() {
+            self.margin.top
+        } else {
+            self.margin.bottom
+        }
     }
 
     fn at_top(&self) -> bool {
@@ -245,7 +258,7 @@ mod tests {
         Component {
             name: "blank".into(),
             position,
-            margin: 10.0,
+            margin: Sides::all(10.0),
             offset: [0.0, 0.0],
             width: Length::Fixed(64.0),
             height: Length::Fixed(30.0),
@@ -291,6 +304,27 @@ mod tests {
                 "{position:?}"
             );
         }
+    }
+
+    #[test]
+    fn each_side_has_its_own_margin() {
+        let mut component = at(Position::BottomCenter);
+        component.margin = Sides {
+            top: 50.0,
+            bottom: 8.0,
+            left: 200.0,
+            right: 0.0,
+        };
+        let bounds = component.bounds(SCREEN);
+        // Centered between 200 and 1000; the top margin does not count at the bottom.
+        assert_eq!(bounds.x, 200.0 + ((800.0 - 64.0) / 2.0_f32).round());
+        assert_eq!((bounds.y, bounds.height), (600.0 - 38.0, 38.0));
+        assert_eq!(component.entrance().unwrap().from, 38.0);
+        component.position = Position::TopLeft;
+        assert_eq!(component.bounds(SCREEN).x, 200.0);
+        assert_eq!(component.area().y, 50.0);
+        component.position = Position::TopRight;
+        assert_eq!(component.bounds(SCREEN).x, 1000.0 - 64.0);
     }
 
     #[test]

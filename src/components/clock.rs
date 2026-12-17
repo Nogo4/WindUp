@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use super::{Component, Entrance, Widget};
-use crate::config::{ClockConfig, TimeFormat};
+use crate::config::{ClockConfig, Sides, TimeFormat};
 use crate::model::{LocalTime, State, Topic};
 use crate::render::*;
 
@@ -52,7 +52,7 @@ impl Clock {
         Ok(Component {
             name: "clock".into(),
             position: config.position,
-            margin: config.margin,
+            margin: Sides::all(config.margin),
             offset: [0.0, 0.0],
             width: config.width,
             height: config.height,

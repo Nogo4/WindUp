@@ -4,7 +4,7 @@
 use serde::Deserialize;
 use serde::de::{self, Deserializer};
 
-use super::Length;
+use super::{Length, Sides};
 use crate::model::Shortcut;
 use crate::render::{Color, Easing};
 
@@ -52,6 +52,45 @@ pub fn length<'de, D: Deserializer<'de>>(d: D) -> Result<Length, D::Error> {
         Raw::Number(value) if value > 0.0 => Ok(Length::Fixed(value)),
         Raw::Number(value) => Err(de::Error::custom(format!("{value} must be greater than 0"))),
     }
+}
+
+/// One number for every side, or a table of some of `top`, `bottom`, `left`, `right` (the
+/// others are 0). None may be negative.
+pub fn sides<'de, D: Deserializer<'de>>(d: D) -> Result<Sides, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Table {
+        #[serde(default)]
+        top: f32,
+        #[serde(default)]
+        bottom: f32,
+        #[serde(default)]
+        left: f32,
+        #[serde(default)]
+        right: f32,
+    }
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Raw {
+        Number(f32),
+        Table(Table),
+    }
+    // An untagged enum loses the reason each variant failed: say what is expected instead.
+    let sides = match Raw::deserialize(d).map_err(|_| {
+        de::Error::custom("expected a number or a table of top, bottom, left and right")
+    })? {
+        Raw::Number(value) => Sides::all(value),
+        Raw::Table(t) => Sides {
+            top: t.top,
+            bottom: t.bottom,
+            left: t.left,
+            right: t.right,
+        },
+    };
+    if sides.smallest() < 0.0 {
+        return Err(de::Error::custom("a side must not be negative"));
+    }
+    Ok(sides)
 }
 
 pub fn positive<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {

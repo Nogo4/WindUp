@@ -303,7 +303,7 @@ mod tests {
 
     use super::*;
     use crate::components::Widget;
-    use crate::config::{Length, Position};
+    use crate::config::{Length, Position, Sides};
     use crate::model::LocalTime;
     use crate::render::{Animation, Scene, Size, TextMeasurer, TextStyle};
 
@@ -382,7 +382,7 @@ mod tests {
         Component {
             name: "minutes".into(),
             position: Position::TopLeft,
-            margin: 0.0,
+            margin: Sides::all(0.0),
             offset: [0.0, 0.0],
             width: Length::Auto,
             height: Length::Auto,

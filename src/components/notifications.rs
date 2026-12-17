@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 
 use super::{Component, Widget};
-use crate::config::{NotificationsConfig, Position};
+use crate::config::{NotificationsConfig, Position, Sides};
 use crate::model::{LocalTime, Notification, NotificationId, State, Topic};
 use crate::render::*;
 
@@ -93,7 +93,7 @@ impl Notifications {
         Ok(Component {
             name: "notifications".into(),
             position: config.position,
-            margin: config.margin,
+            margin: Sides::all(config.margin),
             offset: [0.0, 0.0],
             width: config.width,
             height: config.height,
