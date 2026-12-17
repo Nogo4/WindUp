@@ -39,6 +39,14 @@ impl Span {
     }
 }
 
+/// A width that can also follow the content.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Width {
+    /// As wide as the content needs.
+    Auto,
+    Span(Span),
+}
+
 /// Where an element shorter than its screen edge sits along it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "kebab-case")]

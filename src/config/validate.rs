@@ -4,7 +4,7 @@
 use serde::Deserialize;
 use serde::de::{self, Deserializer};
 
-use super::{Length, Sides, Span};
+use super::{Length, Sides, Span, Width};
 use crate::model::Shortcut;
 use crate::render::{Color, Easing};
 
@@ -54,26 +54,45 @@ pub fn length<'de, D: Deserializer<'de>>(d: D) -> Result<Length, D::Error> {
     }
 }
 
-/// A number of DIPs, or a share of the room like `"60%"`.
-pub fn span<'de, D: Deserializer<'de>>(d: D) -> Result<Span, D::Error> {
-    #[derive(Deserialize)]
-    #[serde(untagged)]
-    enum Raw {
-        Number(f32),
-        Word(String),
-    }
-    match Raw::deserialize(d).map_err(|_| de::Error::custom("expected a number or \"N%\""))? {
-        Raw::Number(value) if value > 0.0 => Ok(Span::Fixed(value)),
-        Raw::Number(value) => Err(de::Error::custom(format!("{value} must be greater than 0"))),
-        Raw::Word(word) => match word.strip_suffix('%').map(|n| n.trim().parse::<f32>()) {
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum RawSpan {
+    Number(f32),
+    Word(String),
+}
+
+fn to_span<E: de::Error>(raw: RawSpan) -> Result<Span, E> {
+    match raw {
+        RawSpan::Number(value) if value > 0.0 => Ok(Span::Fixed(value)),
+        RawSpan::Number(value) => Err(E::custom(format!("{value} must be greater than 0"))),
+        RawSpan::Word(word) => match word.strip_suffix('%').map(|n| n.trim().parse::<f32>()) {
             Some(Ok(share)) if share > 0.0 && share <= 100.0 => Ok(Span::Percent(share)),
-            Some(Ok(_)) => Err(de::Error::custom(format!(
+            Some(Ok(_)) => Err(E::custom(format!(
                 "`{word}` must be above 0% and at most 100%"
             ))),
-            _ => Err(de::Error::custom(format!(
+            _ => Err(E::custom(format!(
                 "`{word}` is not a size: use a number or \"N%\""
             ))),
         },
+    }
+}
+
+/// A number of DIPs, or a share of the room like `"60%"`.
+pub fn span<'de, D: Deserializer<'de>>(d: D) -> Result<Span, D::Error> {
+    to_span(RawSpan::deserialize(d).map_err(|_| de::Error::custom("expected a number or \"N%\""))?)
+}
+
+pub fn optional_span<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Span>, D::Error> {
+    span(d).map(Some)
+}
+
+/// Same as `span`, or `"auto"`.
+pub fn width<'de, D: Deserializer<'de>>(d: D) -> Result<Width, D::Error> {
+    let raw = RawSpan::deserialize(d)
+        .map_err(|_| de::Error::custom("expected a number, \"N%\" or \"auto\""))?;
+    match raw {
+        RawSpan::Word(word) if word == "auto" => Ok(Width::Auto),
+        raw => to_span(raw).map(Width::Span),
     }
 }
 

@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use super::popup::{MenuStyle, TooltipStyle};
 use super::{Component, Entrance, Response, Widget};
-use crate::config::{BarConfig, Edge, EdgeAlign, Length, ModuleKind, Position, Sides};
+use crate::config::{BarConfig, Edge, EdgeAlign, Length, ModuleKind, Position, Sides, Width};
 use crate::model::{State, Topic};
 use crate::render::*;
 use style::Style;
@@ -20,6 +20,17 @@ const LEFT: usize = 0;
 const CENTER: usize = 1;
 const RIGHT: usize = 2;
 
+/// How the bar's width is set, in DIPs.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Sizing {
+    Fixed(f32),
+    /// As wide as the modules, kept between the two.
+    Auto {
+        min: f32,
+        max: f32,
+    },
+}
+
 pub struct Bar {
     radius: f32,
     background: Color,
@@ -27,7 +38,8 @@ pub struct Bar {
     border_color: Color,
     padding: Sides,
     spacing: f32,
-    size: Size,
+    sizing: Sizing,
+    height: f32,
     slots: [Vec<Box<dyn Widget>>; 3],
     /// What any of the modules subscribes to.
     topics: &'static [Topic],
@@ -38,11 +50,13 @@ pub struct Bar {
 impl Bar {
     /// `screen` is the monitor the bar spans, in DIPs; `monitor` its device name.
     pub fn component(config: BarConfig, screen: Rect, monitor: &str) -> Component {
-        let size = Size {
-            width: config
-                .width
-                .resolve((screen.width - config.margin.horizontal()).max(0.0)),
-            height: config.height,
+        let room = (screen.width - config.margin.horizontal()).max(0.0);
+        let sizing = match config.width {
+            Width::Span(span) => Sizing::Fixed(span.resolve(room)),
+            Width::Auto => Sizing::Auto {
+                min: config.min_width.map_or(0.0, |span| span.resolve(room)),
+                max: config.max_width.map_or(room, |span| span.resolve(room)),
+            },
         };
         let mut slots: [Vec<Box<dyn Widget>>; 3] = Default::default();
         for (slot, kinds) in [
@@ -67,7 +81,8 @@ impl Bar {
             border_color: config.border_color,
             padding: config.padding,
             spacing: config.spacing,
-            size,
+            sizing,
+            height: config.height,
             slots,
             // Built once per bar, which lives as long as WindUp: leaking it is how the bar
             // gets the `'static` list every widget hands out.
@@ -86,8 +101,8 @@ impl Bar {
             },
             margin: config.margin,
             offset: [0.0, 0.0],
-            width: Length::Fixed(size.width),
-            height: Length::Fixed(size.height),
+            width: Length::Auto,
+            height: Length::Fixed(config.height),
             entrance: Some(Entrance {
                 duration: Duration::from_millis(config.animation.duration),
                 easing: config.animation.easing,
@@ -111,6 +126,19 @@ impl Bar {
     fn total(&self, widths: &[(usize, f32)]) -> f32 {
         widths.iter().map(|(_, w)| w).sum::<f32>()
             + (widths.len() as f32 - 1.0).max(0.0) * self.spacing
+    }
+
+    /// What the modules need side by side, padding included.
+    fn content_width(&self) -> f32 {
+        let rows: Vec<f32> = [LEFT, CENTER, RIGHT]
+            .into_iter()
+            .map(|slot| self.widths(slot))
+            .filter(|row| !row.is_empty())
+            .map(|row| self.total(&row))
+            .collect();
+        self.padding.horizontal()
+            + rows.iter().sum::<f32>()
+            + (rows.len() as f32 - 1.0).max(0.0) * self.spacing
     }
 
     /// Where each module draws, as (slot, index, area). Left modules start at the left edge,
@@ -179,7 +207,15 @@ impl Widget for Bar {
     }
 
     fn natural_size(&self) -> Size {
-        self.size
+        let width = match self.sizing {
+            Sizing::Fixed(width) => width,
+            // The max wins over the min: the bar never leaves the screen.
+            Sizing::Auto { min, max } => self.content_width().max(min).min(max).round(),
+        };
+        Size {
+            width,
+            height: self.height,
+        }
     }
 
     fn update(&mut self, state: &State) -> bool {
@@ -356,7 +392,7 @@ mod tests {
     #[test]
     fn width_is_a_share_of_the_room_between_the_margins() {
         let config = BarConfig {
-            width: Span::Percent(50.0),
+            width: Width::Span(Span::Percent(50.0)),
             margin: Sides {
                 left: 20.0,
                 right: 100.0,
@@ -373,7 +409,7 @@ mod tests {
     fn align_puts_a_narrow_bar_along_its_edge() {
         let at = |align| {
             let config = BarConfig {
-                width: Span::Fixed(600.0),
+                width: Width::Span(Span::Fixed(600.0)),
                 align,
                 margin: Sides::all(10.0),
                 ..BarConfig::default()
@@ -388,7 +424,7 @@ mod tests {
     #[test]
     fn a_fixed_width_never_overflows_the_screen() {
         let config = BarConfig {
-            width: Span::Fixed(5000.0),
+            width: Width::Span(Span::Fixed(5000.0)),
             margin: Sides::all(10.0),
             ..BarConfig::default()
         };
@@ -417,7 +453,8 @@ mod tests {
             border_color: Color::rgba(0, 0, 0, 1.0),
             padding: Sides::all(4.0),
             spacing: 6.0,
-            size: Size::default(),
+            sizing: Sizing::Fixed(1000.0),
+            height: 48.0,
             slots: Default::default(),
             topics: &[],
             hovered: None,
@@ -487,6 +524,38 @@ mod tests {
             ..bar
         };
         assert_eq!(center(&bar), 1000.0 - 4.0 - 400.0 - 6.0 - 300.0);
+    }
+
+    #[test]
+    fn auto_width_follows_the_modules() {
+        let fixed = |width: f32| -> Box<dyn Widget> { Box::new(Fixed(width)) };
+        let auto = |min, max| Bar {
+            sizing: Sizing::Auto { min, max },
+            slots: [vec![fixed(50.0), fixed(0.0)], vec![fixed(100.0)], vec![]],
+            ..test_bar()
+        };
+        // 4 + 50 + 6 + 100 + 4: an empty module or side takes no spacing.
+        assert_eq!(auto(0.0, 1000.0).natural_size().width, 164.0);
+        assert_eq!(auto(300.0, 1000.0).natural_size().width, 300.0);
+        assert_eq!(auto(0.0, 120.0).natural_size().width, 120.0);
+    }
+
+    #[test]
+    fn an_auto_bar_grows_with_its_windows() {
+        let config = BarConfig {
+            width: Width::Auto,
+            min_width: Some(Span::Fixed(10.0)),
+            ..BarConfig::default()
+        };
+        let mut bar = bar(config);
+        let empty = bar.bounds(SCREEN).width;
+        bar.update(&with_tasks(&[1]));
+        let one = bar.bounds(SCREEN);
+        bar.update(&with_tasks(&[1, 2]));
+        let two = bar.bounds(SCREEN);
+        assert!(empty < one.width && one.width < two.width);
+        // Still centered.
+        assert_eq!(two.x, ((1920.0 - two.width) / 2.0).round());
     }
 
     #[test]

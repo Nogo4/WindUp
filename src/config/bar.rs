@@ -8,9 +8,9 @@ use super::MonitorRef;
 use super::clock::{AnimationConfig, FontConfig};
 use super::validate::{
     hex_color, non_negative, optional_font_weight, optional_hex_color, optional_non_negative,
-    optional_positive, positive, sides, span,
+    optional_positive, optional_span, positive, sides, width,
 };
-use super::{Edge, EdgeAlign, Sides, Span};
+use super::{Edge, EdgeAlign, Sides, Span, Width};
 use crate::render::{Color, Easing};
 
 /// What can be placed in the bar's `left`, `center` and `right` lists.
@@ -27,9 +27,15 @@ pub struct BarConfig {
     /// The monitors that get a bar (1 = leftmost, or a device name); empty: every monitor.
     pub monitors: Vec<MonitorRef>,
     pub edge: Edge,
-    /// DIPs, or a share of the room the margins leave.
-    #[serde(deserialize_with = "span")]
-    pub width: Span,
+    /// DIPs, a share of the room the margins leave, or `auto`: as wide as the modules.
+    #[serde(deserialize_with = "width")]
+    pub width: Width,
+    /// With an `auto` width: the narrowest the bar gets. Left out: no limit.
+    #[serde(deserialize_with = "optional_span")]
+    pub min_width: Option<Span>,
+    /// With an `auto` width: the widest the bar gets. Left out: the room the margins leave.
+    #[serde(deserialize_with = "optional_span")]
+    pub max_width: Option<Span>,
     /// Where a bar narrower than the room the margins leave sits.
     pub align: EdgeAlign,
     #[serde(deserialize_with = "positive")]
@@ -73,7 +79,9 @@ impl Default for BarConfig {
         Self {
             monitors: Vec::new(),
             edge: Edge::Bottom,
-            width: Span::Percent(100.0),
+            width: Width::Span(Span::Percent(100.0)),
+            min_width: None,
+            max_width: None,
             align: EdgeAlign::Center,
             height: 48.0,
             margin: Sides::all(0.0),
@@ -463,9 +471,21 @@ mod tests {
 
     #[test]
     fn width_is_a_number_or_a_share() {
-        assert_eq!(bar("[bar]\nwidth = 900").width, Span::Fixed(900.0));
+        assert_eq!(
+            bar("[bar]\nwidth = 900").width,
+            Width::Span(Span::Fixed(900.0))
+        );
         let b = bar("[bar]\nwidth = \"60%\"\nalign = \"end\"");
-        assert_eq!((b.width, b.align), (Span::Percent(60.0), EdgeAlign::End));
+        assert_eq!(
+            (b.width, b.align),
+            (Width::Span(Span::Percent(60.0)), EdgeAlign::End)
+        );
+        let b = bar("[bar]\nwidth = \"auto\"\nmin_width = 200\nmax_width = \"90%\"");
+        assert_eq!(b.width, Width::Auto);
+        assert_eq!(
+            (b.min_width, b.max_width),
+            (Some(Span::Fixed(200.0)), Some(Span::Percent(90.0)))
+        );
     }
 
     #[test]
@@ -531,6 +551,8 @@ mod tests {
             "[bar]\nwidth = \"120%\"",
             "[bar]\nwidth = \"wide\"",
             "[bar]\nalign = \"left\"",
+            "[bar]\nmin_width = \"auto\"",
+            "[bar]\nmax_width = -1",
             "[bar]\nright = [\"clock\"]",
             "[bar.tasks]\nradius = -1",
             "[bar.tasks]\nmulti_window = \"pile\"",
