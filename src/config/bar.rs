@@ -38,6 +38,8 @@ pub struct BarConfig {
     pub max_width: Option<Span>,
     /// Where a bar narrower than the room the margins leave sits.
     pub align: EdgeAlign,
+    /// Milliseconds an `auto` bar takes to grow or shrink to its modules. 0: at once.
+    pub resize: u64,
     #[serde(deserialize_with = "positive")]
     pub height: f32,
     /// Between the bar and the screen edges: 0 makes it flush, more makes it float. Of top
@@ -83,6 +85,7 @@ impl Default for BarConfig {
             min_width: None,
             max_width: None,
             align: EdgeAlign::Center,
+            resize: 200,
             height: 48.0,
             margin: Sides::all(0.0),
             radius: 0.0,

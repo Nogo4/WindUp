@@ -40,6 +40,16 @@ pub struct Bar {
     spacing: f32,
     sizing: Sizing,
     height: f32,
+    align: EdgeAlign,
+    /// Milliseconds to glide to a new width.
+    resize: u64,
+    /// The width drawn, gliding towards `target()`. `None` until the modules first showed
+    /// something: the bar then takes its width at once.
+    shown: Option<f32>,
+    /// The layer's width during a glide: the widest of where it went from and where it goes.
+    /// Resizing the window at every frame would cost too much: it is resized once at the start
+    /// and once at the end, the background moving inside it.
+    hold: f32,
     slots: [Vec<Box<dyn Widget>>; 3],
     /// What any of the modules subscribes to.
     topics: &'static [Topic],
@@ -83,6 +93,10 @@ impl Bar {
             spacing: config.spacing,
             sizing,
             height: config.height,
+            align: config.align,
+            resize: config.resize,
+            shown: None,
+            hold: 0.0,
             slots,
             // Built once per bar, which lives as long as WindUp: leaking it is how the bar
             // gets the `'static` list every widget hands out.
@@ -126,6 +140,51 @@ impl Bar {
     fn total(&self, widths: &[(usize, f32)]) -> f32 {
         widths.iter().map(|(_, w)| w).sum::<f32>()
             + (widths.len() as f32 - 1.0).max(0.0) * self.spacing
+    }
+
+    /// The width the bar is going to.
+    fn target(&self) -> f32 {
+        match self.sizing {
+            Sizing::Fixed(width) => width,
+            // The max wins over the min: the bar never leaves the screen.
+            Sizing::Auto { min, max } => self.content_width().max(min).min(max).round(),
+        }
+    }
+
+    fn gliding(&self) -> bool {
+        self.shown.is_some_and(|shown| shown != self.target())
+    }
+
+    /// One step of the glide: each frame closes the same share of what is left, like the
+    /// buttons of the tasks module.
+    fn step(&mut self, elapsed: Duration) -> bool {
+        let (Some(shown), target) = (self.shown, self.target()) else {
+            return false;
+        };
+        let keep = if self.resize == 0 {
+            0.0
+        } else {
+            // 95 % of the way done in `resize`, whatever the frame rate.
+            (-elapsed.as_secs_f32() * 1000.0 * 3.0 / self.resize as f32).exp()
+        };
+        let next = if (target - shown).abs() < 0.5 {
+            target
+        } else {
+            target + (shown - target) * keep
+        };
+        self.shown = Some(next);
+        next != shown
+    }
+
+    /// Where the bar's background is drawn in the layer, which can be wider during a glide.
+    fn frame(&self, area: Rect) -> Rect {
+        let width = self.shown.unwrap_or(area.width).min(area.width);
+        let x = match self.align {
+            EdgeAlign::Start => area.x,
+            EdgeAlign::Center => area.x + (area.width - width) / 2.0,
+            EdgeAlign::End => area.x + area.width - width,
+        };
+        Rect { x, width, ..area }
     }
 
     /// What the modules need side by side, padding included.
@@ -207,10 +266,11 @@ impl Widget for Bar {
     }
 
     fn natural_size(&self) -> Size {
-        let width = match self.sizing {
-            Sizing::Fixed(width) => width,
-            // The max wins over the min: the bar never leaves the screen.
-            Sizing::Auto { min, max } => self.content_width().max(min).min(max).round(),
+        let target = self.target();
+        let width = if self.gliding() {
+            self.hold.max(target)
+        } else {
+            target
         };
         Size {
             width,
@@ -219,15 +279,25 @@ impl Widget for Bar {
     }
 
     fn update(&mut self, state: &State) -> bool {
+        let before = self.natural_size().width;
         // Every module must see the new state, even after one of them changed.
         let mut changed = false;
         for module in self.slots.iter_mut().flatten() {
             changed |= module.update(state);
         }
+        // The layer keeps its width until the glide is over: at least what it had, which is
+        // never narrower than what is drawn.
+        self.hold = before;
+        let target = self.target();
+        if self.shown.is_none() || self.resize == 0 {
+            changed |= self.shown != Some(target);
+            self.shown = Some(target);
+        }
         changed
     }
 
     fn render(&self, area: Rect) -> Scene {
+        let area = self.frame(area);
         let mut scene = Scene::new().rounded_rect(area, self.radius, self.background);
         if self.border_width > 0.0 {
             scene =
@@ -242,7 +312,7 @@ impl Widget for Bar {
     }
 
     fn animating(&self) -> bool {
-        self.slots.iter().flatten().any(|module| module.animating())
+        self.gliding() || self.slots.iter().flatten().any(|module| module.animating())
     }
 
     fn interactive(&self) -> bool {
@@ -253,10 +323,13 @@ impl Widget for Bar {
     }
 
     fn pointer(&mut self, input: LayerInput, area: Rect) -> Response {
-        let layout = self.layout(area);
-        // Every module that moves gets its frame.
-        if let InputKind::Frame(_) = input.kind {
-            let mut response = Response::default();
+        let layout = self.layout(self.frame(area));
+        // The bar and every module that moves get their frame.
+        if let InputKind::Frame(elapsed) = input.kind {
+            let mut response = Response {
+                redraw: self.step(elapsed),
+                ..Response::default()
+            };
             for (slot, index, rect) in layout {
                 let module = self.module_mut((slot, index));
                 if module.animating() {
@@ -455,6 +528,10 @@ mod tests {
             spacing: 6.0,
             sizing: Sizing::Fixed(1000.0),
             height: 48.0,
+            align: EdgeAlign::Center,
+            resize: 200,
+            shown: None,
+            hold: 0.0,
             slots: Default::default(),
             topics: &[],
             hovered: None,
@@ -556,6 +633,79 @@ mod tests {
         assert!(empty < one.width && one.width < two.width);
         // Still centered.
         assert_eq!(two.x, ((1920.0 - two.width) / 2.0).round());
+    }
+
+    /// Plays frames until the bar stops moving; returns how many.
+    fn settle(bar: &mut Component) -> usize {
+        let frame = LayerInput::at(InputKind::Frame(Duration::from_millis(16)), 0.0, 0.0);
+        let mut frames = 0;
+        while bar.animating() {
+            bar.pointer(frame);
+            frames += 1;
+            assert!(frames < 1000, "never settles");
+        }
+        frames
+    }
+
+    #[test]
+    fn an_auto_bar_glides_to_its_new_width() {
+        let config = BarConfig {
+            width: Width::Auto,
+            ..BarConfig::default()
+        };
+        let mut bar = bar(config);
+        bar.update(&with_tasks(&[1]));
+        // The first width is taken at once.
+        assert!(!bar.animating());
+        let one = bar.bounds(SCREEN).width;
+
+        bar.update(&with_tasks(&[1, 2, 3]));
+        let three = bar.bounds(SCREEN).width;
+        assert!(three > one);
+        // The layer is already as wide as where it goes, the background still as before.
+        assert!(bar.animating());
+        assert!(settle(&mut bar) > 1);
+        assert_eq!(bar.bounds(SCREEN).width, three);
+
+        // Shrinking, the layer keeps its width until the background is done.
+        bar.update(&with_tasks(&[1]));
+        assert_eq!(bar.bounds(SCREEN).width, three);
+        settle(&mut bar);
+        assert_eq!(bar.bounds(SCREEN).width, one);
+    }
+
+    #[test]
+    fn the_background_follows_the_alignment_during_a_glide() {
+        let frame = |align| {
+            let bar = Bar {
+                align,
+                shown: Some(100.0),
+                ..test_bar()
+            };
+            let area = Rect {
+                x: 0.0,
+                y: 0.0,
+                width: 300.0,
+                height: 48.0,
+            };
+            bar.frame(area).x
+        };
+        assert_eq!(frame(EdgeAlign::Start), 0.0);
+        assert_eq!(frame(EdgeAlign::Center), 100.0);
+        assert_eq!(frame(EdgeAlign::End), 200.0);
+    }
+
+    #[test]
+    fn zero_resize_takes_the_new_width_at_once() {
+        let config = BarConfig {
+            width: Width::Auto,
+            resize: 0,
+            ..BarConfig::default()
+        };
+        let mut bar = bar(config);
+        bar.update(&with_tasks(&[1]));
+        bar.update(&with_tasks(&[1, 2]));
+        assert!(!bar.animating());
     }
 
     #[test]
