@@ -1,5 +1,6 @@
 //! Win32 plumbing that is not about rendering.
 
+pub mod appbar;
 pub mod display;
 pub mod instance;
 pub mod message_loop;

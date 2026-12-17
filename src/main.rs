@@ -15,6 +15,7 @@ use components::notifications::Notifications;
 use components::widgets::SystemWidget;
 use config::{Bind, BindAction, Config};
 use model::{Event, ImageStore, Shortcut, Target, Topic};
+use platform::appbar::AppBar;
 use platform::taskbar::Taskbar;
 use platform::workspaces::WorkspaceManager;
 use platform::{display, message_loop};
@@ -52,6 +53,8 @@ fn main() -> anyhow::Result<()> {
 
     let images = ImageStore::default();
     let mut app = App::new(Box::new(DCompBackend::new(scale, images.clone())?));
+    // Dropped when `main` returns, like the taskbar: the room is given back.
+    let mut app_bars = Vec::new();
     if let Some(bar) = config.bar {
         for monitor in bar_monitors(&bar.monitors) {
             let area = Rect {
@@ -61,6 +64,14 @@ fn main() -> anyhow::Result<()> {
                 height: (monitor.bounds.bottom - monitor.bounds.top) as f32 / scale,
             };
             app.mount(Bar::component(bar.clone(), area, &monitor.name), area)?;
+            if bar.reserve {
+                let thickness = (bar.reserved() * scale).round() as i32;
+                // Without it the bar still shows, over the windows.
+                match AppBar::reserve(monitor.bounds, bar.edge, thickness) {
+                    Ok(app_bar) => app_bars.push(app_bar),
+                    Err(e) => log::error!("reserving room for the bar: {e:#}"),
+                }
+            }
         }
     }
     if let Some(clock) = config.clock {
@@ -88,7 +99,7 @@ fn main() -> anyhow::Result<()> {
         .as_ref()
         .is_some_and(|hide| hide.taskbar)
         .then(Taskbar::hide);
-    if taskbar.is_some() {
+    if taskbar.is_some() || !app_bars.is_empty() {
         // Windows: the taskbar being shown again; Session: Explorer restarting.
         topics.extend([Topic::Windows, Topic::Session]);
     }
@@ -147,6 +158,9 @@ fn main() -> anyhow::Result<()> {
             }
             if let Some(taskbar) = &taskbar {
                 taskbar.on_event(&event);
+            }
+            for app_bar in &app_bars {
+                app_bar.on_event(&event);
             }
             if let Some(workspaces) = &mut workspaces {
                 workspaces.on_event(&event);

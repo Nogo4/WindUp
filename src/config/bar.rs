@@ -40,10 +40,13 @@ pub struct BarConfig {
     pub align: EdgeAlign,
     /// Milliseconds an `auto` bar takes to grow or shrink to its modules. 0: at once.
     pub resize: u64,
+    /// Maximized windows stop before the bar instead of going under it.
+    pub reserve: bool,
     #[serde(deserialize_with = "positive")]
     pub height: f32,
     /// Between the bar and the screen edges: 0 makes it flush, more makes it float. Of top
-    /// and bottom, only the side of `edge` counts.
+    /// and bottom, the side of `edge` is between the bar and the screen; the other one is the
+    /// gap left to maximized windows with `reserve`.
     #[serde(deserialize_with = "sides")]
     pub margin: Sides,
     #[serde(deserialize_with = "non_negative")]
@@ -86,6 +89,7 @@ impl Default for BarConfig {
             max_width: None,
             align: EdgeAlign::Center,
             resize: 200,
+            reserve: false,
             height: 48.0,
             margin: Sides::all(0.0),
             radius: 0.0,
@@ -109,6 +113,14 @@ impl Default for BarConfig {
             tooltip: TooltipConfig::default(),
             animation: AnimationConfig::default(),
         }
+    }
+}
+
+impl BarConfig {
+    /// The DIPs `reserve` keeps along the edge: the bar, the margin between it and the edge,
+    /// and the margin on its other side.
+    pub fn reserved(&self) -> f32 {
+        self.height + self.margin.top + self.margin.bottom
     }
 }
 
@@ -489,6 +501,14 @@ mod tests {
             (b.min_width, b.max_width),
             (Some(Span::Fixed(200.0)), Some(Span::Percent(90.0)))
         );
+    }
+
+    #[test]
+    fn reserves_the_bar_and_both_its_margins() {
+        let b =
+            bar("[bar]\nreserve = true\nheight = 40\nmargin = { bottom = 8, top = 4, left = 50 }");
+        assert!(b.reserve);
+        assert_eq!(b.reserved(), 52.0);
     }
 
     #[test]
