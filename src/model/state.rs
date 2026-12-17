@@ -2,8 +2,8 @@ use std::collections::HashSet;
 
 use super::{
     AudioDevice, BluetoothDevice, Connection, Disk, Event, KeyboardLayout, LocalTime, LockKeys,
-    MediaSession, MediaSessionId, Memory, Notification, Pin, Point, PowerSource, RadioState, Task,
-    Throughput, Volume, WifiConnection, WindowId, WorkspaceInfo,
+    MediaSession, MediaSessionId, Memory, Notification, Pin, PixelRect, Point, PowerSource,
+    RadioState, Task, Throughput, Volume, WifiConnection, WindowId, WorkspaceInfo,
 };
 
 /// Everything known about the system, built from events. Components render from it, so a
@@ -50,6 +50,8 @@ pub struct State {
     pub media_current: Option<MediaSessionId>,
     /// Where the pointer is, in physical pixels. `None` until it first moved.
     pub cursor: Option<Point>,
+    /// The application windows in sight, in physical pixels.
+    pub window_areas: Vec<PixelRect>,
 }
 
 impl State {
@@ -102,6 +104,7 @@ impl State {
                 }
             }
             Event::Workspaces(all) => self.workspaces = all.clone(),
+            Event::WindowAreas(areas) => self.window_areas = areas.clone(),
             Event::Cpu(usage) => self.cpu = Some(*usage),
             Event::Memory(memory) => self.memory = Some(*memory),
             Event::Disks(disks) => self.disks = disks.clone(),

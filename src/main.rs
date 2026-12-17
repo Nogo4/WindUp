@@ -14,7 +14,7 @@ use components::clock::Clock;
 use components::notifications::Notifications;
 use components::widgets::SystemWidget;
 use config::{Bind, BindAction, Config};
-use model::{Event, ImageStore, Shortcut, Target, Topic};
+use model::{Event, ImageStore, PixelRect, Shortcut, Target, Topic};
 use platform::appbar::AppBar;
 use platform::taskbar::Taskbar;
 use platform::workspaces::WorkspaceManager;
@@ -55,6 +55,12 @@ fn main() -> anyhow::Result<()> {
     let mut app = App::new(Box::new(DCompBackend::new(scale, images.clone())?));
     // Dropped when `main` returns, like the taskbar: the room is given back.
     let mut app_bars = Vec::new();
+    // Bars that go away when a window covers them need to know where the windows are.
+    let watch_areas = config
+        .bar
+        .as_ref()
+        .is_some_and(|bar| bar.autohide.mode == config::HideMode::Overlap);
+    let mut areas = Vec::new();
     if let Some(bar) = config.bar {
         for monitor in bar_monitors(&bar.monitors) {
             let area = Rect {
@@ -137,6 +143,10 @@ fn main() -> anyhow::Result<()> {
     let pins = path.with_file_name("pins.toml");
     let sources = Sources::start(&topics, shortcuts, images, pins)?;
 
+    if watch_areas {
+        send_window_areas(&mut areas, &mut app);
+    }
+
     log::info!("WindUp started, Ctrl+C to quit");
     message_loop::run(|msg| {
         sources.translate(msg, |event| {
@@ -170,9 +180,13 @@ fn main() -> anyhow::Result<()> {
             if let Event::Shortcut(shortcut) = &event {
                 run_binds(&config.binds, *shortcut, workspaces.as_mut(), &mut app);
             }
+            let topic = event.topic();
             app.handle(event);
             if let Some(info) = workspaces.as_mut().and_then(WorkspaceManager::changed_info) {
                 app.handle(info);
+            }
+            if watch_areas && matches!(topic, Topic::Windows | Topic::Workspaces) {
+                send_window_areas(&mut areas, &mut app);
             }
         });
         for action in app.pointer_input() {
@@ -184,6 +198,15 @@ fn main() -> anyhow::Result<()> {
     })?;
     log::info!("WindUp stopped");
     Ok(())
+}
+
+/// Sends where the windows in sight are, when it changed since `last`.
+fn send_window_areas(last: &mut Vec<PixelRect>, app: &mut App) {
+    let areas = platform::window::areas_in_sight();
+    if areas != *last {
+        *last = areas.clone();
+        app.handle(Event::WindowAreas(areas));
+    }
 }
 
 /// Runs the actions of every bind on this shortcut, in the config's order.

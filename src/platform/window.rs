@@ -119,6 +119,16 @@ pub fn bounds(hwnd: HWND) -> Option<PixelRect> {
     })
 }
 
+/// The bounds of the windows a taskbar lists that are in sight: not minimized. Hidden and
+/// cloaked ones are not listed.
+pub fn areas_in_sight() -> Vec<PixelRect> {
+    top_level_windows()
+        .into_iter()
+        .filter(|&hwnd| is_task_window(hwnd) && !unsafe { IsIconic(hwnd) }.as_bool())
+        .filter_map(bounds)
+        .collect()
+}
+
 /// Whether the window is one a taskbar lists: the Alt+Tab rule. Visible, titled, not a tool
 /// window, and either without an owner or explicitly an application window.
 pub fn is_task_window(hwnd: HWND) -> bool {

@@ -14,7 +14,7 @@ use super::{Component, Entrance, Response, Retreat, Widget};
 use crate::config::{
     BarConfig, Edge, EdgeAlign, HideMode, Length, ModuleKind, Position, Sides, Width,
 };
-use crate::model::{Monitor, State, Topic};
+use crate::model::{Monitor, PixelRect, State, Topic};
 use crate::render::*;
 use autohide::AutoHide;
 use style::Style;
@@ -23,6 +23,17 @@ use style::Style;
 const LEFT: usize = 0;
 const CENTER: usize = 1;
 const RIGHT: usize = 2;
+
+/// What places the bar on its monitor.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Place {
+    /// In DIPs.
+    screen: Rect,
+    /// The same, in physical pixels.
+    monitor: PixelRect,
+    margin: Sides,
+    edge: Edge,
+}
 
 /// How the bar's width is set, in DIPs.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -56,6 +67,8 @@ pub struct Bar {
     hold: f32,
     /// `None` when it never goes away by itself.
     autohide: Option<AutoHide>,
+    /// Where it is placed, to know in pixels where it is.
+    place: Place,
     /// Set by `toggle-bar`: put away (`true`), or kept out whatever the pointer does.
     forced: Option<bool>,
     slots: [Vec<Box<dyn Widget>>; 3],
@@ -98,6 +111,10 @@ impl Bar {
             // Where the pointer is.
             topics.insert(Topic::Mouse);
         }
+        if config.autohide.mode == HideMode::Overlap {
+            // Where the windows are.
+            topics.insert(Topic::Windows);
+        }
         let bar = Self {
             radius: config.radius,
             background: config.background,
@@ -113,6 +130,12 @@ impl Bar {
             hold: 0.0,
             autohide,
             forced: None,
+            place: Place {
+                screen,
+                monitor: monitor.bounds,
+                margin: config.margin,
+                edge: config.edge,
+            },
             slots,
             // Built once per bar, which lives as long as WindUp: leaking it is how the bar
             // gets the `'static` list every widget hands out.
@@ -207,6 +230,42 @@ impl Bar {
             EdgeAlign::End => area.x + area.width - width,
         };
         Rect { x, width, ..area }
+    }
+
+    /// Where the bar is going to be, in physical pixels, its margin to the edge included.
+    fn zone(&self) -> PixelRect {
+        let Place {
+            screen,
+            monitor,
+            margin,
+            edge,
+        } = self.place;
+        let scale = (monitor.right - monitor.left) as f32 / screen.width.max(1.0);
+        let px = |dips: f32| (dips * scale).round() as i32;
+        let width = self.target();
+        let room = screen.width - margin.horizontal();
+        let x = margin.left
+            + match self.align {
+                EdgeAlign::Start => 0.0,
+                EdgeAlign::Center => ((room - width) / 2.0).round(),
+                EdgeAlign::End => room - width,
+            };
+        let left = monitor.left + px(x);
+        let right = left + px(width);
+        match edge {
+            Edge::Top => PixelRect {
+                left,
+                top: monitor.top,
+                right,
+                bottom: monitor.top + px(margin.top + self.height),
+            },
+            Edge::Bottom => PixelRect {
+                left,
+                top: monitor.bottom - px(margin.bottom + self.height),
+                right,
+                bottom: monitor.bottom,
+            },
+        }
     }
 
     /// What the modules need side by side, padding included.
@@ -316,8 +375,9 @@ impl Widget for Bar {
             self.shown = Some(target);
         }
         // A wait needs frames, which come after a change.
+        let zone = self.zone();
         if let Some(autohide) = &mut self.autohide {
-            changed |= autohide.update(state);
+            changed |= autohide.update(state, zone);
         }
         changed
     }
@@ -603,6 +663,12 @@ mod tests {
             hold: 0.0,
             autohide: None,
             forced: None,
+            place: Place {
+                screen: SCREEN,
+                monitor: monitor().bounds,
+                margin: Sides::all(0.0),
+                edge: Edge::Bottom,
+            },
             slots: Default::default(),
             topics: &[],
             hovered: None,
@@ -804,6 +870,37 @@ mod tests {
         bar.pointer(LayerInput::at(InputKind::Move, 500.0, 20.0));
         bar.update(&State::default());
         assert!(!bar.animating());
+    }
+
+    #[test]
+    fn zone_is_where_the_bar_is_in_pixels() {
+        let bar = Bar {
+            place: Place {
+                // A 1920 px monitor at 150 %.
+                screen: Rect {
+                    width: 1280.0,
+                    height: 720.0,
+                    ..SCREEN
+                },
+                margin: Sides {
+                    bottom: 8.0,
+                    ..Sides::all(0.0)
+                },
+                ..test_bar().place
+            },
+            sizing: Sizing::Fixed(400.0),
+            align: EdgeAlign::End,
+            ..test_bar()
+        };
+        assert_eq!(
+            bar.zone(),
+            PixelRect {
+                left: 1920 - 600,
+                top: 1080 - 84,
+                right: 1920,
+                bottom: 1080,
+            }
+        );
     }
 
     #[test]

@@ -133,6 +133,8 @@ pub enum HideMode {
     Never,
     /// Whenever the pointer is not over it.
     Always,
+    /// When a window reaches into it, and the pointer is not over it.
+    Overlap,
 }
 
 /// `[bar.autohide]`: the bar slides away past its edge and comes back when wanted.
@@ -559,13 +561,13 @@ mod tests {
     fn reads_the_autohide_keys() {
         let b = bar(r##"
             [bar.autohide]
-            mode = "always"
+            mode = "overlap"
             edge = false
             peek = 3
             hide_delay = 1000
             "##);
         let autohide = &b.autohide;
-        assert_eq!(autohide.mode, HideMode::Always);
+        assert_eq!(autohide.mode, HideMode::Overlap);
         assert!(!autohide.edge);
         assert_eq!((autohide.peek, autohide.hide_delay), (3.0, 1000));
         assert_eq!(autohide.show_delay, AutohideConfig::default().show_delay);

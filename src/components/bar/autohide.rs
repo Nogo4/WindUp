@@ -3,12 +3,14 @@
 
 use std::time::Duration;
 
-use crate::config::{AutohideConfig, Edge};
+use crate::config::{AutohideConfig, Edge, HideMode};
 use crate::model::{PixelRect, Point, State};
 
 pub struct AutoHide {
     /// The pointer at the edge brings the bar back.
     edge_trigger: bool,
+    /// Out whenever no window covers it.
+    overlap: bool,
     show_delay: Duration,
     hide_delay: Duration,
     /// The monitor, in physical pixels like the pointer.
@@ -19,6 +21,8 @@ pub struct AutoHide {
     inside: bool,
     /// The pointer touches the screen edge.
     at_edge: bool,
+    /// A window reaches into where the bar is.
+    covered: bool,
     /// Time left before `shown` changes to what is wanted.
     wait: Option<Duration>,
 }
@@ -28,6 +32,7 @@ impl AutoHide {
     pub fn new(config: &AutohideConfig, monitor: PixelRect, edge: Edge) -> Self {
         let mut autohide = Self {
             edge_trigger: config.edge,
+            overlap: config.mode == HideMode::Overlap,
             show_delay: Duration::from_millis(config.show_delay),
             hide_delay: Duration::from_millis(config.hide_delay),
             monitor,
@@ -35,6 +40,7 @@ impl AutoHide {
             shown: true,
             inside: false,
             at_edge: false,
+            covered: false,
             wait: None,
         };
         autohide.settle();
@@ -49,8 +55,11 @@ impl AutoHide {
         self.wait.is_some()
     }
 
-    /// Reads the pointer. Returns whether a wait started, which needs frames to count down.
-    pub fn update(&mut self, state: &State) -> bool {
+    /// Reads the pointer and, with `overlap`, whether a window reaches into `zone`: where the
+    /// bar is, in physical pixels. Returns whether a wait started, which needs frames to count
+    /// down.
+    pub fn update(&mut self, state: &State, zone: PixelRect) -> bool {
+        self.covered = self.overlap && state.window_areas.iter().any(|&a| intersects(a, zone));
         self.at_edge = self.edge_trigger
             && state
                 .cursor
@@ -90,7 +99,7 @@ impl AutoHide {
     }
 
     fn wanted(&self) -> bool {
-        self.inside || self.at_edge
+        self.inside || self.at_edge || (self.overlap && !self.covered)
     }
 
     /// Starts the wait when what is wanted differs from what is shown, cancels it otherwise. A
@@ -106,6 +115,10 @@ impl AutoHide {
             });
         }
     }
+}
+
+fn intersects(a: PixelRect, b: PixelRect) -> bool {
+    a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
 }
 
 /// Whether the pointer is on the outermost row of pixels of `monitor` along `edge`: where it
@@ -141,6 +154,14 @@ mod tests {
         AutoHide::new(&config, MONITOR, Edge::Bottom)
     }
 
+    /// The bar: 600 px wide along the bottom, 48 deep.
+    const ZONE: PixelRect = PixelRect {
+        left: 660,
+        top: 1032,
+        right: 1260,
+        bottom: 1080,
+    };
+
     fn cursor(x: i32, y: i32) -> State {
         State {
             cursor: Some(Point { x, y }),
@@ -149,6 +170,12 @@ mod tests {
     }
 
     const MS: fn(u64) -> Duration = Duration::from_millis;
+
+    impl AutoHide {
+        fn update_at(&mut self, state: &State) -> bool {
+            self.update(state, ZONE)
+        }
+    }
 
     #[test]
     fn goes_away_after_the_hide_delay() {
@@ -163,10 +190,10 @@ mod tests {
     fn comes_back_when_the_pointer_rests_at_the_edge() {
         let mut bar = autohide();
         bar.step(MS(500));
-        assert!(bar.update(&cursor(900, 1079)), "a wait starts");
+        assert!(bar.update_at(&cursor(900, 1079)), "a wait starts");
         assert!(!bar.step(MS(50)));
         // Moving along the edge keeps the wait going.
-        assert!(!bar.update(&cursor(950, 1079)));
+        assert!(!bar.update_at(&cursor(950, 1079)));
         assert!(bar.step(MS(50)));
         assert!(!bar.hidden());
     }
@@ -175,8 +202,8 @@ mod tests {
     fn leaving_the_edge_early_cancels() {
         let mut bar = autohide();
         bar.step(MS(500));
-        bar.update(&cursor(900, 1079));
-        bar.update(&cursor(900, 1000));
+        bar.update_at(&cursor(900, 1079));
+        bar.update_at(&cursor(900, 1000));
         assert!(!bar.waiting());
         assert!(!bar.step(MS(1000)));
         assert!(bar.hidden());
@@ -192,6 +219,39 @@ mod tests {
     }
 
     #[test]
+    fn overlap_hides_only_while_a_window_covers_it() {
+        let config = AutohideConfig {
+            mode: HideMode::Overlap,
+            hide_delay: 0,
+            show_delay: 0,
+            ..AutohideConfig::default()
+        };
+        let mut bar = AutoHide::new(&config, MONITOR, Edge::Bottom);
+        assert!(!bar.waiting(), "nothing covers it");
+        let windows = |areas: Vec<PixelRect>| State {
+            window_areas: areas,
+            ..State::default()
+        };
+        let beside = PixelRect {
+            left: 0,
+            top: 0,
+            right: 600,
+            bottom: 1080,
+        };
+        assert!(!bar.update(&windows(vec![beside]), ZONE));
+        let maximized = PixelRect {
+            right: 1920,
+            ..beside
+        };
+        assert!(bar.update(&windows(vec![beside, maximized]), ZONE));
+        bar.step(Duration::ZERO);
+        assert!(bar.hidden());
+        bar.update(&windows(vec![beside]), ZONE);
+        bar.step(Duration::ZERO);
+        assert!(!bar.hidden());
+    }
+
+    #[test]
     fn hide_now_forgets_the_pointer() {
         let mut bar = autohide();
         bar.pointer(true);
@@ -204,14 +264,14 @@ mod tests {
     fn only_the_edge_of_its_own_monitor_counts() {
         let mut bar = autohide();
         bar.step(MS(500));
-        assert!(!bar.update(&cursor(2500, 1079)));
-        assert!(!bar.update(&cursor(900, 0)));
+        assert!(!bar.update_at(&cursor(2500, 1079)));
+        assert!(!bar.update_at(&cursor(900, 0)));
         let config = AutohideConfig {
             edge: false,
             ..AutohideConfig::default()
         };
         let mut no_edge = AutoHide::new(&config, MONITOR, Edge::Bottom);
         no_edge.step(MS(600));
-        assert!(!no_edge.update(&cursor(900, 1079)));
+        assert!(!no_edge.update_at(&cursor(900, 1079)));
     }
 }

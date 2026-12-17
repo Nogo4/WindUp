@@ -145,6 +145,11 @@ pub enum Event {
     /// The notification was dismissed, or removed by its application.
     NotificationRemoved(NotificationId),
 
+    /// The bounds of the application windows in sight (not minimized, hidden or cloaked), in
+    /// physical pixels. Read by WindUp itself after window events, when a bar hides as soon as
+    /// a window covers it.
+    WindowAreas(Vec<PixelRect>),
+
     /// WindUp's own workspaces, in order. Always the full list, sent when it changes.
     Workspaces(Vec<WorkspaceInfo>),
     /// A workspace slide played to its end, on its own thread: what waits for it (hiding the
@@ -190,6 +195,7 @@ impl Event {
             }
             Event::Workspaces(_) | Event::SlideDone(_) => Topic::Workspaces,
             Event::Windows(_)
+            | Event::WindowAreas(_)
             | Event::WindowCreated(_)
             | Event::WindowDestroyed(_)
             | Event::WindowShown(_)
