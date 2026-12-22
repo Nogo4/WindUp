@@ -50,6 +50,17 @@ pub fn restore_previous() {
     let _ = std::fs::remove_file(&path);
 }
 
+/// The windows a previous WindUp left hidden, until `restore_previous` puts them back.
+pub fn left_hidden() -> Vec<WindowId> {
+    let text = path().and_then(|path| std::fs::read_to_string(path).ok());
+    parse(&text.unwrap_or_default())
+        .into_iter()
+        .filter(|entry| entry.change == Change::Hidden)
+        .filter(|entry| window::process_id_of(entry.window) == entry.process)
+        .map(|entry| entry.window)
+        .collect()
+}
+
 /// Replaces the file with the current list; removes it when the list is empty.
 pub fn save(entries: &[Entry]) {
     let Some(path) = path() else {

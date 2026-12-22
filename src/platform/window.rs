@@ -1,5 +1,5 @@
 //! Reading other applications' windows. Changing them (focus, minimize, close, place) only
-//! happens on the user's request: a click or a bind.
+//! happens on the user's request: a click, a bind or a setting of the config.
 
 use std::ffi::c_void;
 
@@ -10,13 +10,13 @@ use windows::Win32::Graphics::Dwm::{
 };
 use windows::Win32::System::Threading::GetCurrentProcessId;
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GA_ROOT, GW_OWNER, GWL_EXSTYLE, GetAncestor, GetClassNameW, GetForegroundWindow,
-    GetShellWindow, GetWindow, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId,
-    HWND_NOTOPMOST, HWND_TOPMOST, InternalGetWindowText, IsIconic, IsWindow, IsWindowVisible,
-    IsZoomed, SW_HIDE, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, SW_SHOWNA, SW_SHOWNOACTIVATE,
-    SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER,
-    SetForegroundWindow, SetWindowPos, ShowWindow, ShowWindowAsync, WS_EX_APPWINDOW,
-    WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    EnumWindows, GA_ROOT, GW_OWNER, GWL_EXSTYLE, GWL_STYLE, GetAncestor, GetClassNameW,
+    GetForegroundWindow, GetShellWindow, GetWindow, GetWindowLongPtrW, GetWindowRect,
+    GetWindowThreadProcessId, HWND_NOTOPMOST, HWND_TOPMOST, InternalGetWindowText, IsIconic,
+    IsWindow, IsWindowVisible, IsZoomed, SW_HIDE, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, SW_SHOWNA,
+    SW_SHOWNOACTIVATE, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER,
+    SWP_NOSIZE, SWP_NOZORDER, SetForegroundWindow, SetWindowPos, ShowWindow, ShowWindowAsync,
+    WS_EX_APPWINDOW, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_MAXIMIZEBOX,
 };
 use windows::core::BOOL;
 
@@ -181,6 +181,22 @@ pub fn minimize(id: WindowId) {
     // Asynchronous: a frozen application cannot block the loop.
     if !unsafe { ShowWindowAsync(hwnd(id), SW_MINIMIZE) }.as_bool() {
         log::warn!("ShowWindowAsync({id:?}) failed");
+    }
+}
+
+/// Whether the window can still be maximized: it is not yet, and has a maximize button to
+/// press. Dialogs, fixed-size windows and fullscreen games have none.
+pub fn can_maximize(id: WindowId) -> bool {
+    let window = hwnd(id);
+    let style = unsafe { GetWindowLongPtrW(window, GWL_STYLE) } as u32;
+    style & WS_MAXIMIZEBOX.0 != 0 && !unsafe { IsZoomed(window) }.as_bool()
+}
+
+/// On the monitor the window is on. Also gives it the focus: `ShowWindow` has no way to
+/// maximize without activating.
+pub fn maximize(id: WindowId) {
+    if !unsafe { ShowWindowAsync(hwnd(id), SW_MAXIMIZE) }.as_bool() {
+        log::warn!("maximizing {id:?} failed");
     }
 }
 

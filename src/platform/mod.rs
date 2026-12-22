@@ -4,6 +4,7 @@ pub mod appbar;
 pub mod display;
 pub mod instance;
 pub mod message_loop;
+pub mod opening;
 pub mod process;
 pub mod recovery;
 pub mod registry;

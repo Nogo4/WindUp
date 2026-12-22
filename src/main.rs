@@ -12,9 +12,10 @@ use std::path::Path;
 
 use app::App;
 use components::Action;
-use config::{Bind, BindAction, Config};
+use config::{Bind, BindAction, Config, OpenState};
 use desktop::Desktop;
 use model::{Event, ImageStore, PixelRect, Shortcut, Target, Topic};
+use platform::opening::MaximizeOnOpen;
 use platform::taskbar::Taskbar;
 use platform::workspaces::WorkspaceManager;
 use platform::{display, message_loop};
@@ -86,6 +87,15 @@ fn main() -> anyhow::Result<()> {
         // `Event::Shortcut` comes under this topic.
         topics.insert(Topic::Keyboard);
     }
+    // Before the workspaces, which show again what a crash left hidden.
+    let mut maximize = config
+        .windows
+        .as_ref()
+        .is_some_and(|windows| windows.open == OpenState::Maximized)
+        .then(MaximizeOnOpen::start);
+    if maximize.is_some() {
+        topics.insert(Topic::Windows);
+    }
     // Dropped when `main` returns, like the taskbar: every hidden window is shown again.
     let mut workspaces = config.workspaces.take().map(WorkspaceManager::start);
     if let Some(workspaces) = &mut workspaces {
@@ -128,6 +138,9 @@ fn main() -> anyhow::Result<()> {
             }
             if let Some(taskbar) = &taskbar {
                 taskbar.on_event(&event);
+            }
+            if let Some(maximize) = &mut maximize {
+                maximize.on_event(&event);
             }
             if let Some(workspaces) = &mut workspaces {
                 workspaces.on_event(&event);

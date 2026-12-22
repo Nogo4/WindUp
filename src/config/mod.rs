@@ -9,6 +9,7 @@ mod layout;
 pub mod load;
 mod monitors;
 mod notifications;
+mod opening;
 mod paint;
 mod paths;
 mod shortcuts;
@@ -33,6 +34,7 @@ pub use layout::{Edge, EdgeAlign, Length, Position, Sides, Span, Width};
 pub use load::load;
 pub use monitors::Monitors;
 pub use notifications::NotificationsConfig;
+pub use opening::{OpenState, WindowsConfig};
 pub use paths::default_path;
 pub use shortcuts::ShortcutsConfig;
 pub use time_format::TimeFormat;
@@ -52,6 +54,7 @@ pub struct Config {
     pub hide: Option<HideConfig>,
     pub shortcuts: Option<ShortcutsConfig>,
     pub workspaces: Option<WorkspacesConfig>,
+    pub windows: Option<WindowsConfig>,
     /// `[[binds]]`: not a component, so a list rather than an optional section.
     #[serde(default)]
     pub binds: Vec<Bind>,

@@ -139,6 +139,7 @@ fn salvage(document: &DeTable) -> Config {
         hide: section(document, "hide"),
         shortcuts: section(document, "shortcuts"),
         workspaces: section(document, "workspaces"),
+        windows: section(document, "windows"),
         binds: entries(document, "binds"),
         widgets: entries(document, "widgets"),
         cards: entries(document, "cards"),
