@@ -466,6 +466,26 @@ pub enum Piece {
 
 /// Cuts `format` into pieces, checking every placeholder is one of `fields`.
 pub fn parse_format(format: &str, fields: &[&str]) -> Result<Vec<Piece>, String> {
+    parse_format_with(format, |name| {
+        if fields.contains(&name) {
+            return Ok(());
+        }
+        Err(format!(
+            "unknown placeholder `{{{name}}}`, expected one of: {}",
+            fields
+                .iter()
+                .map(|f| format!("{{{f}}}"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ))
+    })
+}
+
+/// Cuts `format` into pieces, `check` saying what is wrong with a placeholder.
+pub fn parse_format_with(
+    format: &str,
+    mut check: impl FnMut(&str) -> Result<(), String>,
+) -> Result<Vec<Piece>, String> {
     let mut pieces = Vec::new();
     let mut text = String::new();
     let mut chars = format.chars().peekable();
@@ -488,16 +508,7 @@ pub fn parse_format(format: &str, fields: &[&str]) -> Result<Vec<Piece>, String>
                         None => return Err(format!("`{{{name}` is not closed")),
                     }
                 }
-                if !fields.contains(&name.as_str()) {
-                    return Err(format!(
-                        "unknown placeholder `{{{name}}}`, expected one of: {}",
-                        fields
-                            .iter()
-                            .map(|f| format!("{{{f}}}"))
-                            .collect::<Vec<_>>()
-                            .join(", ")
-                    ));
-                }
+                check(&name)?;
                 if !text.is_empty() {
                     pieces.push(Piece::Text(std::mem::take(&mut text)));
                 }

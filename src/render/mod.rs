@@ -20,5 +20,5 @@ pub use color::Color;
 pub use geometry::{Rect, Size};
 pub use input::{InputKind, LayerInput, NavKey};
 pub use paint::{Corners, MAX_STOPS, Paint, Shadow, Stop, Stops, linear_ends};
-pub use scene::{DrawCommand, Frame, Scene};
+pub use scene::{DrawCommand, Fit, Frame, Scene};
 pub use text::{TextAlign, TextStyle};

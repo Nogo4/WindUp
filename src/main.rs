@@ -7,14 +7,19 @@ mod platform;
 mod render;
 mod sources;
 
+use std::path::Path;
+
+use anyhow::Context;
+
 use app::App;
 use components::Action;
 use components::bar::Bar;
+use components::cards::Card;
 use components::clock::Clock;
 use components::notifications::Notifications;
 use components::widgets::SystemWidget;
 use config::{Bind, BindAction, Config};
-use model::{Event, ImageStore, PixelRect, Shortcut, Target, Topic};
+use model::{Event, Image, ImageId, ImageStore, PixelRect, Shortcut, Target, Topic};
 use platform::appbar::AppBar;
 use platform::taskbar::Taskbar;
 use platform::workspaces::WorkspaceManager;
@@ -95,6 +100,17 @@ fn main() -> anyhow::Result<()> {
         // A mistake in one widget (a bad placeholder, a font that fails) leaves the others.
         match SystemWidget::component(widget, index, app.backend()) {
             Ok(widget) => app.mount(widget, screen)?,
+            Err(e) => log::error!("{e:#}"),
+        }
+    }
+
+    // Relative paths start from the config's folder, where the pictures of a theme are.
+    let folder = path.parent().map(Path::to_path_buf).unwrap_or_default();
+    let mut picture = |file: &str| load_picture(&folder.join(file), &images);
+    for (index, card) in std::mem::take(&mut config.cards).into_iter().enumerate() {
+        // As with widgets, a mistake in one card leaves the others.
+        match Card::component(card, index, app.backend(), &mut picture) {
+            Ok(card) => app.mount(card, screen)?,
             Err(e) => log::error!("{e:#}"),
         }
     }
@@ -198,6 +214,16 @@ fn main() -> anyhow::Result<()> {
     })?;
     log::info!("WindUp stopped");
     Ok(())
+}
+
+/// Puts the picture at `path` in the store, where it stays as long as WindUp runs.
+fn load_picture(path: &Path, images: &ImageStore) -> anyhow::Result<ImageId> {
+    let bytes = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
+    Ok(images.add(Image {
+        bytes: bytes.into(),
+        // The decoder finds out by itself.
+        format: String::new(),
+    }))
 }
 
 /// Sends where the windows in sight are, when it changed since `last`.

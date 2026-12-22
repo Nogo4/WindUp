@@ -1,7 +1,7 @@
 //! `[[widgets]]`: a card showing one system reading, with an optional icon, gauge, and styles
 //! that change with the reading and its state.
 
-mod reading;
+pub mod reading;
 
 use std::time::Duration;
 

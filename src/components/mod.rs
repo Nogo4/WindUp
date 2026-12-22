@@ -2,6 +2,7 @@
 //! no graphics library, so they are unit-tested.
 
 pub mod bar;
+pub mod cards;
 pub mod clock;
 pub mod notifications;
 pub mod popup;

@@ -10,7 +10,7 @@ use windows_numerics::{Matrix3x2, Vector2};
 
 use super::image::Images;
 use super::text;
-use crate::render::{Color, Corners, DrawCommand, Paint, Rect, Scene, Shadow, linear_ends};
+use crate::render::{Color, Corners, DrawCommand, Fit, Paint, Rect, Scene, Shadow, linear_ends};
 
 /// Replaces the whole content of `surface`, `size` pixels large, with `scene`. `scale` is
 /// physical pixels per DIP.
@@ -115,17 +115,40 @@ fn command(
                 corners,
                 shadow,
             } => draw_shadow(dc, *rect, *corners, shadow)?,
-            DrawCommand::Image { id, rect } => {
+            DrawCommand::Arc {
+                rect,
+                start,
+                sweep,
+                width,
+                paint,
+            } => draw_arc(dc, *rect, *start, *sweep, *width, paint)?,
+            DrawCommand::Image {
+                id,
+                rect,
+                corners,
+                fit,
+            } => {
                 // Missing or unreadable: draw nothing rather than fail the whole scene.
-                if let Some(bitmap) = images.bitmap(dc, *id) {
+                let Some(bitmap) = images.bitmap(dc, *id) else {
+                    return Ok(());
+                };
+                let size = bitmap.GetSize();
+                let target = fitted((size.width, size.height), *rect, *fit);
+                let draw = || {
                     dc.DrawBitmap(
                         &bitmap,
-                        Some(&d2d_rect(*rect)),
+                        Some(&d2d_rect(target)),
                         1.0,
                         D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC,
                         None,
                         None,
-                    );
+                    )
+                };
+                if *corners == Corners::default() && *fit != Fit::Cover {
+                    draw();
+                } else {
+                    let mask = outline(dc, *rect, *corners)?;
+                    masked(dc, &mask.cast()?, draw);
                 }
             }
             DrawCommand::Text {
@@ -335,6 +358,88 @@ fn draw_shadow(
         });
     }
     Ok(())
+}
+
+fn draw_arc(
+    dc: &ID2D1DeviceContext,
+    rect: Rect,
+    start: f32,
+    sweep: f32,
+    width: f32,
+    paint: &Paint,
+) -> windows::core::Result<()> {
+    let radius = (rect.width.min(rect.height) - width) / 2.0;
+    if radius <= 0.0 || sweep <= 0.0 {
+        return Ok(());
+    }
+    let center = (rect.x + rect.width / 2.0, rect.y + rect.height / 2.0);
+    let brush = brush(dc, paint, rect)?;
+    unsafe {
+        // An arc that ends where it starts is no arc at all for Direct2D.
+        if sweep >= 359.9 {
+            let circle = D2D1_ELLIPSE {
+                point: vector(center),
+                radiusX: radius,
+                radiusY: radius,
+            };
+            dc.DrawEllipse(&circle, &brush, width, None);
+            return Ok(());
+        }
+        let at = |degrees: f32| {
+            let (sin, cos) = degrees.to_radians().sin_cos();
+            vector((center.0 + sin * radius, center.1 - cos * radius))
+        };
+        let factory = dc.GetFactory()?;
+        let path = factory.CreatePathGeometry()?;
+        let sink = path.Open()?;
+        sink.BeginFigure(at(start), D2D1_FIGURE_BEGIN_HOLLOW);
+        sink.AddArc(&D2D1_ARC_SEGMENT {
+            point: at(start + sweep),
+            size: D2D_SIZE_F {
+                width: radius,
+                height: radius,
+            },
+            rotationAngle: 0.0,
+            sweepDirection: D2D1_SWEEP_DIRECTION_CLOCKWISE,
+            arcSize: if sweep > 180.0 {
+                D2D1_ARC_SIZE_LARGE
+            } else {
+                D2D1_ARC_SIZE_SMALL
+            },
+        });
+        sink.EndFigure(D2D1_FIGURE_END_OPEN);
+        sink.Close()?;
+        let round = factory.CreateStrokeStyle(
+            &D2D1_STROKE_STYLE_PROPERTIES {
+                startCap: D2D1_CAP_STYLE_ROUND,
+                endCap: D2D1_CAP_STYLE_ROUND,
+                ..Default::default()
+            },
+            None,
+        )?;
+        dc.DrawGeometry(&path, &brush, width, &round);
+    }
+    Ok(())
+}
+
+/// Where a picture of `size` is drawn to fill `rect` the way `fit` says.
+fn fitted(size: (f32, f32), rect: Rect, fit: Fit) -> Rect {
+    if fit == Fit::Stretch || size.0 <= 0.0 || size.1 <= 0.0 {
+        return rect;
+    }
+    let (across, down) = (rect.width / size.0, rect.height / size.1);
+    let scale = if fit == Fit::Cover {
+        across.max(down)
+    } else {
+        across.min(down)
+    };
+    let (width, height) = (size.0 * scale, size.1 * scale);
+    Rect {
+        x: rect.x + (rect.width - width) / 2.0,
+        y: rect.y + (rect.height - height) / 2.0,
+        width,
+        height,
+    }
 }
 
 fn rounded(rect: Rect, radius: f32) -> D2D1_ROUNDED_RECT {

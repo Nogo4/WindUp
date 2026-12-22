@@ -1,6 +1,18 @@
 use super::{Corners, Paint, Rect, Shadow, TextStyle};
 use crate::model::ImageId;
 
+/// How a picture fills a box of another shape.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Fit {
+    /// Stretched to the box.
+    #[default]
+    Stretch,
+    /// Fills the box, what sticks out being cut.
+    Cover,
+    /// Whole, with room left on two sides.
+    Contain,
+}
+
 /// The look of a box.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Frame {
@@ -44,8 +56,21 @@ pub enum DrawCommand {
         corners: Corners,
         shadow: Shadow,
     },
+    /// Part of a circle, drawn inside `rect`. Angles are in degrees, clockwise from the top.
+    Arc {
+        rect: Rect,
+        start: f32,
+        sweep: f32,
+        width: f32,
+        paint: Paint,
+    },
     /// A picture from the image store.
-    Image { id: ImageId, rect: Rect },
+    Image {
+        id: ImageId,
+        rect: Rect,
+        corners: Corners,
+        fit: Fit,
+    },
 }
 
 /// What a component wants on its layer, in layer-local DIPs. Comparing two scenes tells whether
@@ -129,8 +154,14 @@ impl Scene {
         }
     }
 
+    /// Stretched to `rect`.
     pub fn image(self, id: ImageId, rect: Rect) -> Self {
-        self.command(DrawCommand::Image { id, rect })
+        self.command(DrawCommand::Image {
+            id,
+            rect,
+            corners: Corners::default(),
+            fit: Fit::Stretch,
+        })
     }
 
     pub fn command(mut self, command: DrawCommand) -> Self {

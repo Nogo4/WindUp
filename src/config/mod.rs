@@ -2,10 +2,11 @@
 
 mod bar;
 mod binds;
+mod cards;
 mod clock;
 mod hide;
 mod layout;
-mod load;
+pub mod load;
 mod notifications;
 mod paint;
 mod paths;
@@ -23,7 +24,8 @@ pub use bar::{
     MultiWindow, StackClick, StyleOverride, TasksConfig, TooltipConfig, WorkspacesModuleConfig,
 };
 pub use binds::{Bind, BindAction};
-pub use clock::ClockConfig;
+pub use cards::{BlockConfig, BlockLength, CardConfig, Layout, Place, When};
+pub use clock::{ClockConfig, FontConfig};
 pub use hide::HideConfig;
 pub use layout::{Edge, EdgeAlign, Length, Position, Sides, Span, Width};
 pub use load::load;
@@ -33,7 +35,7 @@ pub use shortcuts::ShortcutsConfig;
 pub use time_format::TimeFormat;
 pub use widgets::{
     Align, GaugeConfig, MONTHS, Piece, Sample, Style, Units, WEEKDAYS, WidgetConfig, WidgetKind,
-    default_label, parse_format,
+    default_label, parse_format, parse_format_with,
 };
 pub use workspaces::{MonitorRef, SwitchStyle, WorkspacesConfig};
 
@@ -53,4 +55,7 @@ pub struct Config {
     /// `[[widgets]]`: as many as wanted, each a component of its own.
     #[serde(default)]
     pub widgets: Vec<WidgetConfig>,
+    /// `[[cards]]`: free layouts, each a component of its own.
+    #[serde(default)]
+    pub cards: Vec<CardConfig>,
 }

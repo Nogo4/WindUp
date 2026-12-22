@@ -73,6 +73,7 @@ fn salvage(document: &DeTable) -> Config {
         workspaces: section(document, "workspaces"),
         binds: entries(document, "binds"),
         widgets: entries(document, "widgets"),
+        cards: entries(document, "cards"),
     }
 }
 
