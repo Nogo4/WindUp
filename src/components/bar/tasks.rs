@@ -8,7 +8,7 @@ use crate::components::popup::{MenuStyle, TooltipStyle};
 use crate::components::{
     Action, Menu, MenuItem, MenuRequest, Response, Tip, TooltipRequest, Widget,
 };
-use crate::config::{Indicator, MultiWindow, StackClick, TasksConfig};
+use crate::config::{Indicator, MultiWindow, StackClick, TaskWindows, TasksConfig};
 use crate::model::{AppId, ImageId, MouseButton, Pin, State, Task, Topic, WindowId};
 use crate::render::*;
 
@@ -22,6 +22,8 @@ const INACTIVE_ALPHA: f32 = 0.5;
 pub struct Tasks {
     style: Style,
     config: TasksConfig,
+    /// The monitor the bar is on.
+    monitor: String,
     menu_style: MenuStyle,
     tooltip_style: TooltipStyle,
     /// The title, drawn after the icon.
@@ -94,6 +96,7 @@ enum Press {
 impl Tasks {
     pub fn new(
         config: &TasksConfig,
+        monitor: &str,
         style: Style,
         menu_style: MenuStyle,
         tooltip_style: TooltipStyle,
@@ -105,6 +108,7 @@ impl Tasks {
         Self {
             style,
             config: config.clone(),
+            monitor: monitor.to_owned(),
             menu_style,
             tooltip_style,
             title_style,
@@ -650,7 +654,16 @@ impl Widget for Tasks {
                 self.pins = state.pins.clone();
             }
         }
-        self.tasks = state.tasks.clone();
+        self.tasks = state
+            .tasks
+            .iter()
+            .filter(|task| match self.config.windows {
+                TaskWindows::All => true,
+                // A window on no known monitor is on every bar rather than on none.
+                TaskWindows::Monitor => task.monitor.as_ref().is_none_or(|m| *m == self.monitor),
+            })
+            .cloned()
+            .collect();
         let before = self.buttons.clone();
         let changed_focus = state.focused != self.focused || state.attention != self.attention;
         self.focused = state.focused;
@@ -831,6 +844,9 @@ mod tests {
         }
     }
 
+    /// The monitor of the bar.
+    const MONITOR: &str = "left";
+
     fn task(id: isize, name: &str) -> Task {
         Task {
             window: WindowId(id),
@@ -838,6 +854,7 @@ mod tests {
             app: app(name),
             app_name: name.to_uppercase(),
             icon: None,
+            monitor: Some(MONITOR.into()),
         }
     }
 
@@ -855,7 +872,7 @@ mod tests {
         let style = Style::resolve(&bar, &config.style());
         let menu = MenuStyle::resolve(&bar.menu, &bar);
         let tooltip = TooltipStyle::resolve(&bar.tooltip, &bar);
-        Tasks::new(&config, style, menu, tooltip)
+        Tasks::new(&config, MONITOR, style, menu, tooltip)
     }
 
     fn stack() -> Tasks {
@@ -869,6 +886,29 @@ mod tests {
             focused: focused.map(WindowId),
             ..State::default()
         }
+    }
+
+    #[test]
+    fn lists_the_windows_of_its_monitor() {
+        let elsewhere = Task {
+            monitor: Some("right".into()),
+            ..task(2, "b")
+        };
+        let state = state(vec![pin("b")], vec![task(1, "a"), elsewhere], None);
+        let windows = |tasks: &Tasks| -> Vec<Vec<isize>> {
+            let ids = |b: &Button| b.windows.iter().map(|(w, _)| w.0).collect();
+            tasks.buttons.iter().map(ids).collect()
+        };
+        let mut own = stack();
+        own.update(&state);
+        // The pin stays, as if its application did not run.
+        assert_eq!(windows(&own), [vec![], vec![1]]);
+        let mut all = tasks(TasksConfig {
+            windows: TaskWindows::All,
+            ..TasksConfig::default()
+        });
+        all.update(&state);
+        assert_eq!(windows(&all), [vec![2], vec![1]]);
     }
 
     const AREA: Rect = Rect {

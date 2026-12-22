@@ -503,6 +503,7 @@ fn snapshot() {
             app: app("Discord"),
             app_name: "Discord".into(),
             icon: None,
+            monitor: Some("1".into()),
         }]),
         Event::WindowFocused(WindowInfo {
             id: WindowId(1),

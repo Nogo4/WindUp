@@ -12,6 +12,8 @@ pub struct Task {
     pub app_name: String,
     /// The icon of the application the window belongs to.
     pub icon: Option<ImageId>,
+    /// The device name of the monitor the window is mostly on, or was before being minimized.
+    pub monitor: Option<String>,
 }
 
 /// An application pinned to the bar.

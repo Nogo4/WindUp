@@ -21,7 +21,8 @@ use serde::Deserialize;
 
 pub use bar::{
     AutohideConfig, BarConfig, FontOverride, HideMode, Indicator, MenuConfig, ModuleKind,
-    MultiWindow, StackClick, StyleOverride, TasksConfig, TooltipConfig, WorkspacesModuleConfig,
+    MultiWindow, StackClick, StyleOverride, TaskWindows, TasksConfig, TooltipConfig,
+    WorkspacesModuleConfig,
 };
 pub use binds::{Bind, BindAction};
 pub use cards::{BlockConfig, BlockLength, CardConfig, Layout, Place, When};

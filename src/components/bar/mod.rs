@@ -331,6 +331,7 @@ fn module(kind: ModuleKind, config: &BarConfig, monitor: &str) -> Box<dyn Widget
     match kind {
         ModuleKind::Tasks => Box::new(tasks::Tasks::new(
             &config.tasks,
+            monitor,
             Style::resolve(config, &config.tasks.style()),
             MenuStyle::resolve(&config.menu, config),
             TooltipStyle::resolve(&config.tooltip, config),
@@ -561,6 +562,7 @@ mod tests {
                     app: AppId::default(),
                     app_name: String::new(),
                     icon: None,
+                    monitor: None,
                 })
                 .collect(),
             ..State::default()

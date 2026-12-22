@@ -22,7 +22,7 @@ use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUn
 use super::icon::Encoder;
 use super::queue;
 use crate::model::{AppId, Event, ImageId, ImageStore, Pin, Task, WindowId};
-use crate::platform::{process, window};
+use crate::platform::{display, process, window};
 use pins::Entry;
 
 const PERIOD: Duration = Duration::from_millis(500);
@@ -208,6 +208,7 @@ impl<'a> Worker<'a> {
                     app,
                     app_name,
                     icon,
+                    monitor: display::monitor_name_of(window::hwnd(id)),
                 }
             })
             .collect();

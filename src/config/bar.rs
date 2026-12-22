@@ -270,6 +270,16 @@ pub enum MultiWindow {
     Chain,
 }
 
+/// The windows a bar lists.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum TaskWindows {
+    /// Those on the monitor of the bar.
+    Monitor,
+    /// Those of every monitor.
+    All,
+}
+
 /// What a click on a stack of several windows does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -439,6 +449,7 @@ module_config! {
     TasksConfig {
         /// Show the pinned applications, even when they do not run.
         pinned: bool = true,
+        windows: TaskWindows = TaskWindows::Monitor,
         multi_window: MultiWindow = MultiWindow::Stack,
         stack_click: StackClick = StackClick::Cycle,
         /// The side of a program icon.
