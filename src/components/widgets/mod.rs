@@ -7,11 +7,12 @@ use std::time::Duration;
 
 use anyhow::anyhow;
 
+use super::slider::{Drag, Slider, SliderKind};
 use super::{Action, Component, Entrance, Response, Widget, outset};
 use crate::config::{
     Align, ClickAction, GaugeConfig, Piece, Sides, Style, WidgetConfig, parse_format,
 };
-use crate::model::{MouseButton, State, Topic};
+use crate::model::{Control, MouseButton, State, Topic};
 use crate::render::*;
 use reading::{Options, Reading};
 
@@ -52,6 +53,9 @@ pub struct SystemWidget {
     on_scroll_up: Option<ClickAction>,
     on_scroll_down: Option<ClickAction>,
     topics: &'static [Topic],
+    /// What dragging the gauge changes, when it can be dragged.
+    slider: Option<SliderKind>,
+    drag: Option<Drag>,
     reading: Option<Reading>,
     hovered: bool,
 }
@@ -127,6 +131,12 @@ impl SystemWidget {
             ));
         }
 
+        let slider = match &config.gauge {
+            Some(gauge) if gauge.drag => Some(SliderKind::of(kind).ok_or_else(|| {
+                anyhow!("{name}: only the gauge of a `volume` or `media` widget can `drag`")
+            })?),
+            _ => None,
+        };
         let mut topics = reading::topics(kind).to_vec();
         for action in [
             &config.on_click,
@@ -242,6 +252,8 @@ impl SystemWidget {
             on_scroll_down: config.on_scroll_down,
             // Built once per widget, like the cards'.
             topics: Box::leak(topics.into()),
+            slider,
+            drag: None,
             reading: None,
             hovered: false,
         };
@@ -284,15 +296,75 @@ impl SystemWidget {
     }
 
     fn interactive(&self) -> bool {
-        [
-            &self.on_click,
-            &self.on_right_click,
-            &self.on_middle_click,
-            &self.on_scroll_up,
-            &self.on_scroll_down,
-        ]
-        .iter()
-        .any(|action| action.is_some())
+        self.slider.is_some()
+            || [
+                &self.on_click,
+                &self.on_right_click,
+                &self.on_middle_click,
+                &self.on_scroll_up,
+                &self.on_scroll_down,
+            ]
+            .iter()
+            .any(|action| action.is_some())
+    }
+
+    /// The card without its padding, and the top of the row in it.
+    fn content(&self, area: Rect) -> (Rect, f32) {
+        let content = Rect {
+            x: area.x + self.padding,
+            y: area.y + self.padding,
+            width: (area.width - 2.0 * self.padding).max(0.0),
+            height: (area.height - 2.0 * self.padding).max(0.0),
+        };
+        let gauge_height = self.gauge.as_ref().map_or(0.0, |g| g.gap + g.height);
+        // A taller card than needed keeps the row and the gauge together, in the middle.
+        let block = self.row_height + gauge_height;
+        let top = content.y + ((content.height - block) / 2.0).max(0.0);
+        (content, top)
+    }
+
+    /// Where the gauge is, full.
+    fn track(&self, gauge: &GaugeConfig, area: Rect) -> Rect {
+        let (content, top) = self.content(area);
+        Rect {
+            x: content.x,
+            y: top + self.row_height + gauge.gap,
+            width: content.width,
+            height: gauge.height,
+        }
+    }
+
+    /// The gauge, if it can be dragged and there is something to change.
+    fn slider(&self, area: Rect) -> Option<Slider> {
+        self.reading.as_ref()?;
+        Some(Slider {
+            kind: self.slider?,
+            track: self.track(self.gauge.as_ref()?, area),
+            vertical: false,
+            max: 100.0,
+        })
+    }
+
+    /// Moves the gauge. The outer `None` when the input is not about it.
+    fn drag(&mut self, input: LayerInput, area: Rect) -> Option<Option<Control>> {
+        if input.kind == InputKind::Press(MouseButton::Left)
+            && let Some(slider) = self.slider(area).filter(|s| s.near(input.x, input.y))
+        {
+            let (drag, control) = Drag::start(slider, input.x, input.y);
+            self.drag = Some(drag);
+            return Some(control);
+        }
+        let drag = self.drag.as_mut()?;
+        match input.kind {
+            InputKind::Move => Some(drag.follow(input.x, input.y)),
+            InputKind::Release(MouseButton::Left) => self.drag.take().map(Drag::end),
+            // The pointer was taken away: nothing was dropped.
+            InputKind::Leave => {
+                self.drag = None;
+                Some(None)
+            }
+            _ => None,
+        }
     }
 }
 
@@ -362,16 +434,7 @@ impl Widget for SystemWidget {
         };
         let mut scene = Scene::new().framed(area, &frame);
 
-        let content = Rect {
-            x: area.x + self.padding,
-            y: area.y + self.padding,
-            width: (area.width - 2.0 * self.padding).max(0.0),
-            height: (area.height - 2.0 * self.padding).max(0.0),
-        };
-        let gauge_height = self.gauge.as_ref().map_or(0.0, |g| g.gap + g.height);
-        // A taller card than needed keeps the row and the gauge together, in the middle.
-        let block = self.row_height + gauge_height;
-        let top = content.y + ((content.height - block) / 2.0).max(0.0);
+        let (content, top) = self.content(area);
         let group = self.icon_width + self.spacing + self.text_width;
         let free = (content.width - group).max(0.0);
         let start = content.x
@@ -411,15 +474,14 @@ impl Widget for SystemWidget {
         scene = scene.text(text, text_rect, self.text_style.clone(), foreground);
 
         if let Some(gauge) = &self.gauge {
-            let track = Rect {
-                x: content.x,
-                y: top + self.row_height + gauge.gap,
-                width: content.width,
-                height: gauge.height,
-            };
+            let track = self.track(gauge, area);
             scene = scene.rounded_rect(track, gauge.radius, gauge.track);
             let percent = self.reading.as_ref().map_or(0.0, |r| r.percent);
-            let width = track.width * percent.clamp(0.0, 100.0) / 100.0;
+            let share = match self.drag {
+                Some(drag) => drag.share,
+                None => percent.clamp(0.0, 100.0) / 100.0,
+            };
+            let width = track.width * share;
             if width > 0.0 {
                 let fill = pick(|s| s.fill).unwrap_or(gauge.fill);
                 let bar = Rect { width, ..track };
@@ -443,6 +505,13 @@ impl Widget for SystemWidget {
         };
         let redraw = hovered != self.hovered && self.hover_background.is_some();
         self.hovered = hovered;
+        if let Some(control) = self.drag(input, area) {
+            return Response {
+                redraw: true,
+                action: control.map(Action::Control),
+                ..Default::default()
+            };
+        }
         let action = match input.kind {
             _ if !inside => None,
             InputKind::Release(MouseButton::Left) => self.on_click.clone(),
@@ -464,7 +533,7 @@ impl Widget for SystemWidget {
 mod tests {
     use super::*;
     use crate::config::{Length, WidgetKind};
-    use crate::model::{Control, Event, Memory, VolumeChange};
+    use crate::model::{Event, Memory, VolumeChange};
 
     /// Every character is 8 DIPs wide.
     struct FixedWidth;
@@ -769,6 +838,68 @@ mod tests {
         let louder = Control::Volume(VolumeChange::By(5));
         assert_eq!(scroll(Wheel::Up), Some(Action::Control(louder)));
         assert_eq!(scroll(Wheel::Down), None);
+    }
+
+    fn slider() -> Component {
+        let mut w = widget(WidgetConfig {
+            kind: WidgetKind::Volume,
+            position: crate::config::Position::BottomLeft,
+            width: Length::Fixed(120.0),
+            on_click: Some(ClickAction::Launch("sndvol".into())),
+            gauge: Some(GaugeConfig {
+                drag: true,
+                ..Default::default()
+            }),
+            ..Default::default()
+        });
+        w.update(&volume(80, false));
+        w
+    }
+
+    #[test]
+    fn dragging_the_gauge_sets_the_volume() {
+        let mut w = slider();
+        let (track, _) = rects(&w.render())[1];
+        assert_eq!((track.x, track.width), (10.0, 100.0));
+        let y = track.y + 1.0;
+        let set = |level| Some(Action::Control(Control::Volume(VolumeChange::Set(level))));
+        let press = InputKind::Press(MouseButton::Left);
+        assert_eq!(w.pointer(LayerInput::at(press, 30.0, y)).action, set(20));
+        // Shown before the reading follows.
+        assert_eq!(rects(&w.render())[2].0.width, 20.0);
+        // Off the card too: the button is still held.
+        let moved = LayerInput::at(InputKind::Move, 60.0, -50.0);
+        assert_eq!(w.pointer(moved).action, set(50));
+        // The end of a drag is not a click.
+        let release = InputKind::Release(MouseButton::Left);
+        assert_eq!(w.pointer(LayerInput::at(release, 60.0, y)).action, None);
+        assert_eq!(
+            w.pointer(LayerInput::at(InputKind::Move, 70.0, y)).action,
+            None
+        );
+        assert_eq!(rects(&w.render())[2].0.width, 80.0);
+    }
+
+    #[test]
+    fn a_click_off_the_gauge_still_opens() {
+        let mut w = slider();
+        let mut at = |kind| w.pointer(LayerInput::at(kind, 60.0, 11.0)).action;
+        assert_eq!(at(InputKind::Press(MouseButton::Left)), None);
+        let opened = Some(Action::Launch("sndvol".into()));
+        assert_eq!(at(InputKind::Release(MouseButton::Left)), opened);
+    }
+
+    #[test]
+    fn only_the_volume_and_the_track_can_be_dragged() {
+        let config = WidgetConfig {
+            gauge: Some(GaugeConfig {
+                drag: true,
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let error = SystemWidget::component(config, 0, &FixedWidth).err();
+        assert!(error.unwrap().to_string().contains("drag"));
     }
 
     #[test]

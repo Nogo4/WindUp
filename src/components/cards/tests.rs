@@ -1,7 +1,7 @@
 use super::*;
 use crate::config::{BlockConfig, load};
-use crate::model::{Control, MediaCommand, PlaybackStatus, Volume, VolumeChange};
 use crate::model::{Event, Image, ImageStore, LocalTime, MediaSession, MediaSessionId, Memory};
+use crate::model::{MediaCommand, PlaybackStatus, Volume, VolumeChange};
 use crate::render::dcomp::snapshot::Snapshot;
 
 /// Every character is 8 DIPs wide.
@@ -303,6 +303,36 @@ fn buttons_control_the_player() {
 }
 
 #[test]
+fn a_gauge_is_dragged_without_clicking_the_box_around_it() {
+    let mut c = card(
+        r##"
+        on_click = "card"
+        padding = 10
+        children = [
+            { gauge = "volume", drag = true, width = 100, height = 4 },
+            { width = 20, height = 20, on_click = "volume:mute" },
+        ]"##,
+    );
+    let set = |level| Some(Action::Control(Control::Volume(VolumeChange::Set(level))));
+    let press = InputKind::Press(MouseButton::Left);
+    let release = InputKind::Release(MouseButton::Left);
+    // The gauge is 100 wide from 10, in the middle of a row 20 high.
+    let start = c.pointer(LayerInput::at(press, 60.0, 16.0));
+    assert_eq!((start.action, start.redraw), (set(50), true));
+    assert_eq!(places(&c)[1].2, 50.0);
+    let moved = c.pointer(LayerInput::at(InputKind::Move, 300.0, 0.0));
+    assert_eq!(moved.action, set(100));
+    assert_eq!(c.pointer(LayerInput::at(release, 60.0, 16.0)).action, None);
+    // Within reach of the gauge, but on the button.
+    assert_eq!(c.pointer(LayerInput::at(press, 111.0, 20.0)).action, None);
+    let muted = Action::Control(Control::Volume(VolumeChange::ToggleMute));
+    assert_eq!(
+        c.pointer(LayerInput::at(release, 111.0, 20.0)).action,
+        Some(muted)
+    );
+}
+
+#[test]
 fn a_hidden_card_lets_clicks_through() {
     let mut c = card(
         r##"
@@ -315,6 +345,13 @@ fn a_hidden_card_lets_clicks_through() {
     assert!(c.interactive());
     c.update(&volume(true));
     assert!(!c.interactive());
+}
+
+#[test]
+fn only_volume_and_media_gauges_can_be_dragged() {
+    assert!(error("gauge = \"cpu\"\ndrag = true").contains("drag"));
+    assert!(error("text = \"a\"\ndrag = true").contains("gauge"));
+    assert!(try_card("gauge = \"media\"\ndrag = true").is_ok());
 }
 
 #[test]

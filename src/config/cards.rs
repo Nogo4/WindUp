@@ -177,6 +177,9 @@ macro_rules! block_config {
             #[serde(deserialize_with = "positive")]
             pub sweep: f32,
 
+            /// Gauges of the volume or the player: the pointer can move them.
+            pub drag: bool,
+
             pub on_click: Option<ClickAction>,
             pub on_right_click: Option<ClickAction>,
             pub on_middle_click: Option<ClickAction>,
@@ -221,6 +224,7 @@ macro_rules! block_config {
                     thickness: None,
                     start: 0.0,
                     sweep: 360.0,
+                    drag: false,
                     on_click: None,
                     on_right_click: None,
                     on_middle_click: None,
@@ -296,6 +300,7 @@ impl CardConfig {
             thickness: c.thickness,
             start: c.start,
             sweep: c.sweep,
+            drag: c.drag,
             on_click: c.on_click,
             on_right_click: c.on_right_click,
             on_middle_click: c.on_middle_click,

@@ -430,6 +430,9 @@ pub struct GaugeConfig {
     /// The empty part.
     pub track: Paint,
     pub fill: Paint,
+    /// `volume` and `media`: the pointer can move it, which changes the volume or the position
+    /// in the track.
+    pub drag: bool,
 }
 
 impl Default for GaugeConfig {
@@ -440,6 +443,7 @@ impl Default for GaugeConfig {
             radius: 2.0.into(),
             track: Color::rgba(0xff, 0xff, 0xff, 0.15).into(),
             fill: Color::rgba(0x89, 0xb4, 0xfa, 1.0).into(),
+            drag: false,
         }
     }
 }
@@ -588,7 +592,7 @@ mod tests {
             font = { family = "Inter", size = 12, weight = 400 }
             icon_font = { family = "Icons", size = 14, weight = 400 }
             animation = { duration = 0, easing = "linear" }
-            gauge = { height = 3, gap = 1, radius = 0, track = "#555555", fill = "#666666" }
+            gauge = { height = 3, gap = 1, radius = 0, track = "#555555", fill = "#666666", drag = true }
 
             [[widgets.levels]]
             from = 80
@@ -615,6 +619,7 @@ mod tests {
         assert!(w.on_scroll_up.is_some() && w.on_scroll_down.is_some());
         assert_eq!(w.icon_font.family, "Icons");
         assert_eq!(w.gauge.as_ref().unwrap().height, 3.0);
+        assert!(w.gauge.as_ref().unwrap().drag);
         assert_eq!(w.levels[0].from, Some(80.0));
         assert_eq!(w.levels[0].border_width, Some(3.0));
     }

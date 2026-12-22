@@ -50,6 +50,10 @@ impl Timeline {
                     (position + step).min(self.length)
                 })
             }
+            MediaCommand::SeekTo(thousandths) => Some(
+                self.length
+                    .mul_f64(f64::from(thousandths.min(1000)) / 1000.0),
+            ),
             _ => None,
         }
     }
@@ -113,6 +117,7 @@ mod tests {
         assert_eq!(seek(MediaCommand::SeekBy(10)), seconds(25));
         assert_eq!(seek(MediaCommand::SeekBy(-20)), seconds(0));
         assert_eq!(seek(MediaCommand::SeekBy(90)), seconds(60));
+        assert_eq!(seek(MediaCommand::SeekTo(500)), seconds(30));
         assert_eq!(seek(MediaCommand::Next), None);
     }
 

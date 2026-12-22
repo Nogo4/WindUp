@@ -3,6 +3,7 @@
 use anyhow::{anyhow, bail};
 
 use super::source::{Condition, Piece, Sources};
+use crate::components::slider::SliderKind;
 use crate::config::{
     Align, BlockConfig, BlockLength, ClickAction, FontOverride, Layout, Place, When,
 };
@@ -35,6 +36,8 @@ pub struct Node {
     pub content: Content,
     pub rules: Vec<Rule>,
     pub font: TextStyle,
+    /// What dragging its gauge changes, when it can be dragged.
+    pub slider: Option<SliderKind>,
     /// What it takes, padding included, when nothing stretches it.
     pub size: Size,
 }
@@ -115,6 +118,12 @@ impl Builder<'_> {
             });
         }
 
+        let slider = match (&block.gauge, block.drag) {
+            (_, false) => None,
+            (Some(value), true) => Some(self.sources.slider(value).map_err(at)?),
+            (None, true) => bail!("{path}: only a `gauge` can `drag`"),
+        };
+
         let children = std::mem::take(&mut block.children);
         let (content, inner) = if let Some(text) = &block.text {
             let pieces = self.sources.pieces(text).map_err(at)?;
@@ -182,6 +191,7 @@ impl Builder<'_> {
             content,
             rules,
             font,
+            slider,
             size,
         };
         for action in node.actions() {

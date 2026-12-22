@@ -56,6 +56,8 @@ pub enum MediaCommand {
     Stop,
     /// Seconds.
     SeekBy(i32),
+    /// Thousandths of the track.
+    SeekTo(u16),
 }
 
 #[cfg(test)]

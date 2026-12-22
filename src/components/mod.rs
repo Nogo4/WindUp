@@ -6,6 +6,7 @@ pub mod cards;
 pub mod clock;
 pub mod notifications;
 pub mod popup;
+mod slider;
 pub mod widgets;
 
 use std::time::Duration;

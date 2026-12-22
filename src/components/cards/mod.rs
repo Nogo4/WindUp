@@ -7,9 +7,10 @@ use std::time::Duration;
 
 use anyhow::anyhow;
 
+use super::slider::{Drag, Slider};
 use super::{Action, Component, Entrance, Response, Widget};
 use crate::config::{BlockLength, CardConfig, ClickAction, FontConfig, Length, Sides};
-use crate::model::{ImageId, MouseButton, State, Topic};
+use crate::model::{Control, ImageId, MouseButton, State, Topic};
 use crate::render::*;
 pub use build::Load;
 use build::{Builder, Content, Node, arrange, inside};
@@ -26,6 +27,7 @@ pub struct Card {
     cover: Option<ImageId>,
     /// Where the pointer is on the layer.
     pointer: Option<(f32, f32)>,
+    drag: Option<Drag>,
 }
 
 impl Card {
@@ -71,6 +73,7 @@ impl Card {
             sources,
             cover: None,
             pointer: None,
+            drag: None,
         };
         Ok(Component {
             name,
@@ -204,7 +207,11 @@ impl Card {
                 scene = scene.text(text, inner, node.font.clone(), foreground);
             }
             Content::Gauge(value) => {
-                let share = share(*value);
+                let share = match self.drag {
+                    // The layout never moves: the place tells which gauge is held.
+                    Some(drag) if node.slider.is_some() && drag.slider.track == inner => drag.share,
+                    _ => share(*value),
+                };
                 scene = scene.rounded_rect(inner, block.radius, track);
                 let filled = if block.vertical {
                     let height = inner.height * share;
@@ -290,6 +297,58 @@ impl Card {
             .find_map(|(node, _)| node.action(input.kind))
             .cloned()
     }
+
+    /// The gauge that a press at this place grabs.
+    fn slider(&self, area: Rect, x: f32, y: f32) -> Option<Slider> {
+        let blocks = self.blocks(area);
+        let release = InputKind::Release(MouseButton::Left);
+        let button = blocks
+            .iter()
+            .rev()
+            .find(|(node, rect)| rect.contains(x, y) && node.action(release).is_some())
+            .map(|(_, rect)| *rect);
+        blocks.iter().rev().find_map(|(node, rect)| {
+            let slider = Slider {
+                kind: node.slider?,
+                track: inside(*rect, &node.block),
+                vertical: node.block.vertical,
+                max: node.block.max,
+            };
+            // A gauge is grabbed from around it too, but not through a button next to it. A
+            // box that reacts to clicks leaves the gauges in it alone.
+            let free = button.is_none_or(|button| encloses(button, slider.track));
+            (slider.near(x, y) && free).then_some(slider)
+        })
+    }
+
+    /// Moves the gauge held. The outer `None` when the input is not about a gauge.
+    fn drag(&mut self, input: LayerInput, area: Rect) -> Option<Option<Control>> {
+        if input.kind == InputKind::Press(MouseButton::Left)
+            && let Some(slider) = self.slider(area, input.x, input.y)
+        {
+            let (drag, control) = Drag::start(slider, input.x, input.y);
+            self.drag = Some(drag);
+            return Some(control);
+        }
+        let drag = self.drag.as_mut()?;
+        match input.kind {
+            InputKind::Move => Some(drag.follow(input.x, input.y)),
+            InputKind::Release(MouseButton::Left) => self.drag.take().map(Drag::end),
+            // The pointer was taken away: nothing was dropped.
+            InputKind::Leave => {
+                self.drag = None;
+                Some(None)
+            }
+            _ => None,
+        }
+    }
+}
+
+fn encloses(outer: Rect, inner: Rect) -> bool {
+    outer.x <= inner.x
+        && outer.y <= inner.y
+        && outer.x + outer.width >= inner.x + inner.width
+        && outer.y + outer.height >= inner.y + inner.height
 }
 
 impl Node {
@@ -313,6 +372,7 @@ impl Node {
 
     fn interactive(&self) -> bool {
         self.reacts()
+            || self.slider.is_some()
             || self.actions().next().is_some()
             || self.children().iter().any(Node::interactive)
     }
@@ -360,6 +420,13 @@ impl Widget for Card {
         }
         let before = self.hovered(area);
         self.pointer = (input.kind != InputKind::Leave).then_some((input.x, input.y));
+        if let Some(control) = self.drag(input, area) {
+            return Response {
+                redraw: true,
+                action: control.map(Action::Control),
+                ..Response::default()
+            };
+        }
         let action = self.target(area, input);
         Response {
             redraw: self.hovered(area) != before,

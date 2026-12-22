@@ -6,6 +6,7 @@ use serde::Deserialize;
 use serde::de::IntoDeserializer;
 use serde::de::value::Error as NameError;
 
+use crate::components::slider::SliderKind;
 use crate::components::widgets::reading::{self, Options, Reading};
 use crate::config::{self, CardConfig, Sample, When, WidgetConfig, WidgetKind, parse_format_with};
 use crate::model::{State, Topic};
@@ -174,6 +175,16 @@ impl Sources {
             source,
             field: Some(field),
         })
+    }
+
+    /// What dragging a gauge that follows `name` changes.
+    pub fn slider(&mut self, name: &str) -> Result<SliderKind, String> {
+        let (source, field) = self.source(name)?;
+        match (SliderKind::of(self.list[source].options.kind), field) {
+            (Some(kind), None) => Ok(kind),
+            (Some(SliderKind::Volume), Some("level")) => Ok(SliderKind::Volume),
+            _ => Err("only a `volume` or `media` gauge can `drag`".into()),
+        }
     }
 
     pub fn conditions(&mut self, when: &When) -> Result<Vec<Condition>, String> {

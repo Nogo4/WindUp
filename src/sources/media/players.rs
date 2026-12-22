@@ -167,7 +167,7 @@ impl Players {
             MediaCommand::Next => session.TrySkipNextAsync()?,
             MediaCommand::Previous => session.TrySkipPreviousAsync()?,
             MediaCommand::Stop => session.TryStopAsync()?,
-            MediaCommand::SeekBy(_) => {
+            MediaCommand::SeekBy(_) | MediaCommand::SeekTo(_) => {
                 let target = player.info.timeline.and_then(|timeline| {
                     timeline.seek(command, SystemTime::now(), player.info.status)
                 });
