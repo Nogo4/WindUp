@@ -20,7 +20,8 @@ your config for good, name it `windup.toml`.
 - **Click a reading** to open the Task Manager, or the sound or network settings.
 - **The Windows taskbar is hidden** until you stop WindUp with `Ctrl+C`.
 - **Each monitor has its bar and clock.** The other monitors only list their own windows.
-- **WindUp does not change your wallpaper.** Those of the screenshots are in [`wallpapers`](wallpapers).
+- **These configs do not change your wallpaper.** Those of the screenshots are in
+  [`wallpapers`](wallpapers); add [`[[wallpapers]]`](../docs/configuration.md#wallpapers) to set one.
 
 They share the same shortcuts, at the end of each file:
 

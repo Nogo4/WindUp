@@ -14,6 +14,7 @@ shared by the whole file, then covers each section.
 - [Clock](#clock): `[clock]`
 - [Notifications](#notifications): `[notifications]`
 - [Workspaces](#workspaces): `[workspaces]`
+- [Wallpapers](#wallpapers): `[[wallpapers]]`
 - [Shortcuts](#shortcuts): `[[binds]]` and `[shortcuts]`
 - [Windows behavior](#windows-behavior): `[hide]` and `[windows]`
 - [Troubleshooting](#troubleshooting)
@@ -32,8 +33,8 @@ windup --config C:\path\to\other.toml
 - **Changes apply at the next start.** Stop WindUp with `Ctrl+C` and start it again.
 - **Mistakes are reported in the terminal**, with their line for most of them. The rest of the
   file still works: a section with a mistake falls back to its default values, and a `[[binds]]`,
-  `[[widgets]]`, `[[cards]]` or `[[bar.override]]` entry with a mistake is left out. If the file
-  is not valid TOML, nothing in it is used.
+  `[[widgets]]`, `[[cards]]`, `[[wallpapers]]` or `[[bar.override]]` entry with a mistake is left
+  out. If the file is not valid TOML, nothing in it is used.
 
 In TOML, `[name]` is a section that appears once, and `[[name]]` is an entry you can repeat.
 
@@ -182,7 +183,7 @@ keys that the table using it accepts.
 
 ### `monitors`
 
-The bar, clock, notifications, widgets and cards all accept `monitors`:
+The bar, clock, notifications, widgets, cards and wallpapers all accept `monitors`:
 
 | Value | Monitors |
 |---|---|
@@ -193,8 +194,8 @@ The bar, clock, notifications, widgets and cards all accept `monitors`:
 | `'\\.\DISPLAY2'` | By device name (single quotes keep the backslashes as they are) |
 | `["primary", 3]` | Any of these |
 
-The bar is on every monitor by default, and everything else on the primary one. WindUp logs the
-number and name of each monitor when it starts.
+The bar and the wallpapers are on every monitor by default, and everything else on the primary one.
+WindUp logs the number and name of each monitor when it starts.
 
 ### `position`, `margin` and `offset`
 
@@ -740,6 +741,31 @@ persistent = true
 A **special workspace** opens on top of the current one and stays there until you close it, which
 suits a terminal or a music player. You can have several, each with its own name.
 
+## Wallpapers
+
+Each `[[wallpapers]]` entry puts a picture on some monitors:
+
+```toml
+[[wallpapers]]
+file = "wallpapers/forest.png"
+
+[[wallpapers]]
+file = "wallpapers/city.png"
+monitors = 2
+```
+
+| Key | Default | Meaning |
+|---|---|---|
+| `file` | required | The picture. A relative path starts from the folder of the config file. |
+| `monitors` | `"all"` | See [`monitors`](#monitors). When several entries name the same monitor, the last one wins. |
+
+A monitor that no entry names keeps its Windows wallpaper. How pictures fill the screen (fill, fit,
+stretch…) is the choice made in the Windows settings, which is the same for every monitor.
+
+WindUp puts your previous wallpapers back when it stops, except on a monitor whose wallpaper you
+changed in the meantime. A Windows slideshow or Spotlight comes back as a still picture: turn it on
+again in the Windows settings.
+
 ## Shortcuts
 
 ### `[[binds]]`
@@ -844,6 +870,12 @@ hidden. Always stop it with `Ctrl+C` when you can.
 
 **The Windows taskbar is missing after WindUp was killed.** Start WindUp and stop it with
 `Ctrl+C`, or restart *Windows Explorer* from the Task Manager.
+
+**A wallpaper stays after WindUp was killed.** Start WindUp again and stop it with `Ctrl+C`: it
+remembers the previous one.
+
+**A wallpaper does not change.** The terminal says why. WindUp leaves a wallpaper alone when its
+original file no longer exists, since it could not put it back.
 
 **A window does not move with a bind.** Windows may refuse to let WindUp move the window of an
 application that runs as administrator.
