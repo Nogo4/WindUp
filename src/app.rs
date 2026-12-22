@@ -142,7 +142,7 @@ impl App {
                 Tip::Keep => {}
                 // No tooltip over an open menu.
                 Tip::Show(request) if self.menu.is_none() => {
-                    changed |= self.show_tooltip(request, bounds, index);
+                    changed |= self.show_tooltip(*request, bounds, index);
                 }
                 Tip::Show(_) => {}
                 Tip::Hide => changed |= self.hide_tooltip(),
@@ -488,6 +488,7 @@ mod tests {
             position: Position::TopLeft,
             margin: Sides::all(0.0),
             offset: [0.0, 0.0],
+            outset: Sides::default(),
             width: Length::Auto,
             height: Length::Auto,
             entrance: None,

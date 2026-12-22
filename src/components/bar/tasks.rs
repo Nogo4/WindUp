@@ -270,11 +270,11 @@ impl Tasks {
             return Tip::Hide;
         };
         self.tooltip = true;
-        Tip::Show(TooltipRequest {
+        Tip::Show(Box::new(TooltipRequest {
             text: Self::tooltip_text(&self.buttons[button]),
             anchor,
             style: self.tooltip_style.clone(),
-        })
+        }))
     }
 
     fn hide_tooltip(&mut self) -> Tip {

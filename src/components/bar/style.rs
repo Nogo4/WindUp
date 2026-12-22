@@ -1,13 +1,13 @@
 use crate::config::{BarConfig, StyleOverride};
-use crate::render::{Color, Rect, Scene, TextAlign, TextStyle};
+use crate::render::{Color, Corners, Paint, Rect, Scene, TextAlign, TextStyle};
 
 /// A module's look, once what it leaves out was taken from the bar.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Style {
     /// `None`: the module draws no background, the bar shows through.
-    pub background: Option<Color>,
+    pub background: Option<Paint>,
     pub foreground: Color,
-    pub radius: f32,
+    pub radius: Corners,
     /// Left and right, between the module's background and its content.
     pub padding: f32,
     pub font: TextStyle,
@@ -24,7 +24,7 @@ impl Style {
             // Nested corners look right when the inner radius is the outer one minus the gap.
             radius: module
                 .radius
-                .unwrap_or((bar.radius - bar.padding.smallest()).max(0.0)),
+                .unwrap_or(bar.radius.grow(-bar.padding.smallest())),
             padding: module.padding.unwrap_or(DEFAULT_PADDING),
             font: TextStyle {
                 family: module
@@ -56,23 +56,23 @@ mod tests {
     #[test]
     fn module_keys_win_over_the_bar() {
         let bar = BarConfig {
-            radius: 12.0,
+            radius: 12.0.into(),
             padding: Sides::all(4.0),
             ..BarConfig::default()
         };
         let inherited = Style::resolve(&bar, &StyleOverride::default());
         assert_eq!(inherited.background, None);
         assert_eq!(inherited.foreground, bar.foreground);
-        assert_eq!(inherited.radius, 8.0);
+        assert_eq!(inherited.radius, Corners::from(8.0));
         assert_eq!(inherited.font.family, bar.font.family);
 
         let red = Color::rgba(0xff, 0, 0, 1.0);
         let own = Style::resolve(
             &bar,
             &StyleOverride {
-                background: Some(red),
+                background: Some(red.into()),
                 foreground: Some(red),
-                radius: Some(2.0),
+                radius: Some(2.0.into()),
                 padding: Some(10.0),
                 font: FontOverride {
                     family: Some("Cascadia Code".into()),
@@ -81,8 +81,8 @@ mod tests {
                 },
             },
         );
-        assert_eq!((own.background, own.foreground), (Some(red), red));
-        assert_eq!((own.radius, own.padding), (2.0, 10.0));
+        assert_eq!((own.background, own.foreground), (Some(red.into()), red));
+        assert_eq!((own.radius, own.padding), (2.0.into(), 10.0));
         assert_eq!(own.font.family, "Cascadia Code");
         assert_eq!((own.font.size, own.font.weight), (bar.font.size, 700));
     }

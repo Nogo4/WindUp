@@ -1,27 +1,50 @@
-use super::{Color, Rect, TextStyle};
+use super::{Corners, Paint, Rect, Shadow, TextStyle};
 use crate::model::ImageId;
+
+/// The look of a box.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Frame {
+    pub background: Option<Paint>,
+    pub border: Option<Paint>,
+    pub border_width: f32,
+    pub corners: Corners,
+    pub shadow: Option<Shadow>,
+}
+
+impl Frame {
+    /// How far its shadow reaches around it.
+    pub fn reach(&self) -> [f32; 4] {
+        self.shadow.map_or([0.0; 4], |shadow| shadow.reach())
+    }
+}
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum DrawCommand {
     RoundedRect {
         rect: Rect,
-        radius: f32,
-        color: Color,
+        corners: Corners,
+        paint: Paint,
     },
     Text {
         text: String,
         rect: Rect,
         style: TextStyle,
-        color: Color,
+        paint: Paint,
     },
     /// The border of a rounded rectangle, drawn inside `rect`.
     RoundedRectOutline {
         rect: Rect,
-        radius: f32,
-        color: Color,
+        corners: Corners,
+        paint: Paint,
         width: f32,
     },
-    /// A picture from the image store, stretched to `rect`.
+    /// The shadow of a rounded rectangle, drawn only outside of it.
+    Shadow {
+        rect: Rect,
+        corners: Corners,
+        shadow: Shadow,
+    },
+    /// A picture from the image store.
     Image { id: ImageId, rect: Rect },
 }
 
@@ -37,50 +60,77 @@ impl Scene {
         Self::default()
     }
 
-    pub fn rounded_rect(mut self, rect: Rect, radius: f32, color: Color) -> Self {
-        self.commands.push(DrawCommand::RoundedRect {
+    pub fn rounded_rect(
+        self,
+        rect: Rect,
+        corners: impl Into<Corners>,
+        paint: impl Into<Paint>,
+    ) -> Self {
+        self.command(DrawCommand::RoundedRect {
             rect,
-            radius,
-            color,
-        });
-        self
+            corners: corners.into(),
+            paint: paint.into(),
+        })
     }
 
     pub fn text(
-        mut self,
+        self,
         text: impl Into<String>,
         rect: Rect,
         style: TextStyle,
-        color: Color,
+        paint: impl Into<Paint>,
     ) -> Self {
-        self.commands.push(DrawCommand::Text {
+        self.command(DrawCommand::Text {
             text: text.into(),
             rect,
             style,
-            color,
-        });
-        self
+            paint: paint.into(),
+        })
     }
 
     pub fn rounded_rect_outline(
-        mut self,
+        self,
         rect: Rect,
-        radius: f32,
-        color: Color,
+        corners: impl Into<Corners>,
+        paint: impl Into<Paint>,
         width: f32,
     ) -> Self {
-        self.commands.push(DrawCommand::RoundedRectOutline {
+        self.command(DrawCommand::RoundedRectOutline {
             rect,
-            radius,
-            color,
+            corners: corners.into(),
+            paint: paint.into(),
             width,
-        });
-        self
+        })
     }
 
-    pub fn image(mut self, id: ImageId, rect: Rect) -> Self {
-        self.commands.push(DrawCommand::Image { id, rect });
-        self
+    /// A box as the config describes it: its shadow, its background, then its border.
+    pub fn framed(self, rect: Rect, frame: &Frame) -> Self {
+        let mut scene = self.shadow(rect, frame.corners, frame.shadow);
+        if let Some(background) = frame.background {
+            scene = scene.rounded_rect(rect, frame.corners, background);
+        }
+        match frame.border {
+            Some(border) if frame.border_width > 0.0 => {
+                scene.rounded_rect_outline(rect, frame.corners, border, frame.border_width)
+            }
+            _ => scene,
+        }
+    }
+
+    /// Nothing without a shadow, so that callers can pass on what the config says.
+    pub fn shadow(self, rect: Rect, corners: Corners, shadow: Option<Shadow>) -> Self {
+        match shadow {
+            Some(shadow) => self.command(DrawCommand::Shadow {
+                rect,
+                corners,
+                shadow,
+            }),
+            None => self,
+        }
+    }
+
+    pub fn image(self, id: ImageId, rect: Rect) -> Self {
+        self.command(DrawCommand::Image { id, rect })
     }
 
     pub fn command(mut self, command: DrawCommand) -> Self {

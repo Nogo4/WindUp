@@ -18,7 +18,7 @@ pub struct Layer {
     pub visual: IDCompositionVisual2,
     pub surface: IDCompositionSurface,
     /// The surface's size, in physical pixels.
-    size: (i32, i32),
+    pub size: (i32, i32),
     /// For a popup: the window that had the focus before it took it.
     previous_focus: Option<HWND>,
 }

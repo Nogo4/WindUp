@@ -117,8 +117,10 @@ impl Backend for DCompBackend {
     }
 
     fn draw(&mut self, id: LayerId, scene: &Scene) -> anyhow::Result<()> {
+        let layer = self.layer(id)?;
         draw::scene(
-            &self.layer(id)?.surface,
+            &layer.surface,
+            layer.size,
             &self.dwrite,
             &self.images,
             self.scale,

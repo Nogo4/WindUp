@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use super::{Component, Entrance, Widget};
+use super::{Component, Entrance, Widget, outset};
 use crate::config::{ClockConfig, Sides, TimeFormat};
 use crate::model::{LocalTime, State, Topic};
 use crate::render::*;
@@ -9,9 +9,8 @@ use crate::render::*;
 pub struct Clock {
     format: TimeFormat,
     style: TextStyle,
-    radius: f32,
-    background: Color,
-    foreground: Color,
+    frame: Frame,
+    foreground: Paint,
     natural: Size,
     /// What is shown: empty before the first tick.
     text: String,
@@ -40,11 +39,17 @@ impl Clock {
             width: (text.width + 2.0 * config.padding).ceil(),
             height: (text.height + 2.0 * config.padding).ceil(),
         };
+        let frame = Frame {
+            background: Some(config.background),
+            border: config.border,
+            border_width: config.border_width,
+            corners: config.radius,
+            shadow: config.shadow,
+        };
         let clock = Self {
             format: config.format,
             style,
-            radius: config.radius,
-            background: config.background,
+            frame,
             foreground: config.foreground,
             natural,
             text: String::new(),
@@ -54,6 +59,7 @@ impl Clock {
             position: config.position,
             margin: Sides::all(config.margin),
             offset: [0.0, 0.0],
+            outset: outset(&frame),
             width: config.width,
             height: config.height,
             entrance: Some(Entrance {
@@ -89,9 +95,12 @@ impl Widget for Clock {
     }
 
     fn render(&self, area: Rect) -> Scene {
-        Scene::new()
-            .rounded_rect(area, self.radius, self.background)
-            .text(self.text.clone(), area, self.style.clone(), self.foreground)
+        Scene::new().framed(area, &self.frame).text(
+            self.text.clone(),
+            area,
+            self.style.clone(),
+            self.foreground,
+        )
     }
 }
 

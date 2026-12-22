@@ -3,7 +3,7 @@ use serde::Deserialize;
 use super::clock::FontConfig;
 use super::validate::{hex_color, length, non_negative, positive_count};
 use super::{Length, Position};
-use crate::render::Color;
+use crate::render::{Color, Corners, Paint, Shadow};
 
 /// The `[notifications]` section.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -29,12 +29,14 @@ pub struct NotificationsConfig {
     /// Inside each notification, around its text.
     #[serde(deserialize_with = "non_negative")]
     pub padding: f32,
-    #[serde(deserialize_with = "non_negative")]
-    pub radius: f32,
-    #[serde(deserialize_with = "hex_color")]
-    pub background: Color,
+    pub radius: Corners,
+    pub background: Paint,
     #[serde(deserialize_with = "hex_color")]
     pub foreground: Color,
+    pub border: Option<Paint>,
+    #[serde(deserialize_with = "non_negative")]
+    pub border_width: f32,
+    pub shadow: Option<Shadow>,
     /// The size of the title and body; the weight is the title's. The application name is
     /// smaller.
     pub font: FontConfig,
@@ -51,9 +53,12 @@ impl Default for NotificationsConfig {
             max: 3,
             gap: 8.0,
             padding: 12.0,
-            radius: 10.0,
-            background: Color::rgba(0x1e, 0x1e, 0x2e, 0.85),
+            radius: 10.0.into(),
+            background: Color::rgba(0x1e, 0x1e, 0x2e, 0.85).into(),
             foreground: Color::rgba(0xff, 0xff, 0xff, 1.0),
+            border: None,
+            border_width: 1.0,
+            shadow: None,
             font: FontConfig {
                 family: "Segoe UI".into(),
                 size: 14.0,
@@ -108,7 +113,10 @@ mod tests {
         assert_eq!(n.position, Position::BottomLeft);
         assert_eq!((n.width, n.height), (Length::Fixed(300.0), Length::Auto));
         assert_eq!((n.duration, n.max), (0, 5));
-        assert_eq!((n.margin, n.gap, n.padding, n.radius), (4.0, 2.0, 6.0, 0.0));
+        assert_eq!(
+            (n.margin, n.gap, n.padding, n.radius),
+            (4.0, 2.0, 6.0, 0.0.into())
+        );
         assert_eq!(n.background, Color::rgba(0, 0, 0, 1.0));
         assert_eq!(n.foreground, Color::rgba(0xff, 0, 0, 1.0));
         assert_eq!(

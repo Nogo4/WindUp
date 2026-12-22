@@ -10,6 +10,7 @@ mod color;
 pub mod dcomp;
 mod geometry;
 mod input;
+mod paint;
 mod scene;
 mod text;
 
@@ -18,5 +19,6 @@ pub use backend::{Backend, LayerId, LayerKind, TextMeasurer};
 pub use color::Color;
 pub use geometry::{Rect, Size};
 pub use input::{InputKind, LayerInput, NavKey};
-pub use scene::{DrawCommand, Scene};
+pub use paint::{Corners, MAX_STOPS, Paint, Shadow, Stop, Stops, linear_ends};
+pub use scene::{DrawCommand, Frame, Scene};
 pub use text::{TextAlign, TextStyle};

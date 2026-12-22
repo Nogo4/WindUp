@@ -6,12 +6,9 @@ use serde::Deserialize;
 use serde::de::{self, Deserializer};
 
 use super::clock::{AnimationConfig, FontConfig};
-use super::validate::{
-    hex_color, length, non_negative, optional_hex_color, optional_non_negative, positive,
-    positive_count,
-};
+use super::validate::{length, non_negative, optional_non_negative, positive, positive_count};
 use super::{Length, Position};
-use crate::render::Color;
+use crate::render::{Color, Corners, Paint, Shadow};
 
 /// What a widget shows. Each kind has its own placeholders for `format`, and its own states.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -245,22 +242,17 @@ pub struct WidgetConfig {
     #[serde(deserialize_with = "non_negative")]
     pub spacing: f32,
     pub align: Align,
-    #[serde(deserialize_with = "non_negative")]
-    pub radius: f32,
-    #[serde(deserialize_with = "hex_color")]
-    pub background: Color,
-    #[serde(deserialize_with = "hex_color")]
-    pub foreground: Color,
+    pub radius: Corners,
+    pub background: Paint,
+    pub foreground: Paint,
     /// Missing: the foreground.
-    #[serde(deserialize_with = "optional_hex_color")]
-    pub icon_color: Option<Color>,
-    #[serde(deserialize_with = "optional_hex_color")]
-    pub border: Option<Color>,
+    pub icon_color: Option<Paint>,
+    pub border: Option<Paint>,
     #[serde(deserialize_with = "non_negative")]
     pub border_width: f32,
+    pub shadow: Option<Shadow>,
     /// Under the pointer. Missing: no change. Only with an `on_*` action.
-    #[serde(deserialize_with = "optional_hex_color")]
-    pub hover_background: Option<Color>,
+    pub hover_background: Option<Paint>,
     /// A program, file or link opened by a click (`taskmgr`, `ms-settings:about`...).
     pub on_click: Option<String>,
     pub on_right_click: Option<String>,
@@ -298,12 +290,13 @@ impl Default for WidgetConfig {
             padding: 10.0,
             spacing: 8.0,
             align: Align::default(),
-            radius: 10.0,
-            background: Color::rgba(0x1e, 0x1e, 0x2e, 0.6),
-            foreground: Color::rgba(0xff, 0xff, 0xff, 1.0),
+            radius: 10.0.into(),
+            background: Color::rgba(0x1e, 0x1e, 0x2e, 0.6).into(),
+            foreground: Color::rgba(0xff, 0xff, 0xff, 1.0).into(),
             icon_color: None,
             border: None,
             border_width: 1.0,
+            shadow: None,
             hover_background: None,
             on_click: None,
             on_right_click: None,
@@ -365,13 +358,10 @@ pub struct GaugeConfig {
     /// Between the text and the gauge.
     #[serde(deserialize_with = "non_negative")]
     pub gap: f32,
-    #[serde(deserialize_with = "non_negative")]
-    pub radius: f32,
+    pub radius: Corners,
     /// The empty part.
-    #[serde(deserialize_with = "hex_color")]
-    pub track: Color,
-    #[serde(deserialize_with = "hex_color")]
-    pub fill: Color,
+    pub track: Paint,
+    pub fill: Paint,
 }
 
 impl Default for GaugeConfig {
@@ -379,9 +369,9 @@ impl Default for GaugeConfig {
         Self {
             height: 4.0,
             gap: 6.0,
-            radius: 2.0,
-            track: Color::rgba(0xff, 0xff, 0xff, 0.15),
-            fill: Color::rgba(0x89, 0xb4, 0xfa, 1.0),
+            radius: 2.0.into(),
+            track: Color::rgba(0xff, 0xff, 0xff, 0.15).into(),
+            fill: Color::rgba(0x89, 0xb4, 0xfa, 1.0).into(),
         }
     }
 }
@@ -397,17 +387,12 @@ pub struct Style {
     pub from: Option<f32>,
     pub format: Option<String>,
     pub icon: Option<String>,
-    #[serde(deserialize_with = "optional_hex_color")]
-    pub background: Option<Color>,
-    #[serde(deserialize_with = "optional_hex_color")]
-    pub foreground: Option<Color>,
-    #[serde(deserialize_with = "optional_hex_color")]
-    pub icon_color: Option<Color>,
-    #[serde(deserialize_with = "optional_hex_color")]
-    pub border: Option<Color>,
+    pub background: Option<Paint>,
+    pub foreground: Option<Paint>,
+    pub icon_color: Option<Paint>,
+    pub border: Option<Paint>,
     /// The gauge's filled part.
-    #[serde(deserialize_with = "optional_hex_color")]
-    pub fill: Option<Color>,
+    pub fill: Option<Paint>,
     #[serde(deserialize_with = "optional_non_negative")]
     pub border_width: Option<f32>,
 }

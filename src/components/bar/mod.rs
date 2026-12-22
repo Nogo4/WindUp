@@ -10,7 +10,7 @@ use std::collections::HashSet;
 use std::time::Duration;
 
 use super::popup::{MenuStyle, TooltipStyle};
-use super::{Component, Entrance, Response, Retreat, Widget};
+use super::{Component, Entrance, Response, Retreat, Widget, outset};
 use crate::config::{
     BarConfig, Edge, EdgeAlign, HideMode, Length, ModuleKind, Position, Sides, Width,
 };
@@ -47,10 +47,7 @@ enum Sizing {
 }
 
 pub struct Bar {
-    radius: f32,
-    background: Color,
-    border_width: f32,
-    border_color: Color,
+    frame: Frame,
     padding: Sides,
     spacing: f32,
     sizing: Sizing,
@@ -115,11 +112,15 @@ impl Bar {
             // Where the windows are.
             topics.insert(Topic::Windows);
         }
-        let bar = Self {
-            radius: config.radius,
-            background: config.background,
+        let frame = Frame {
+            background: Some(config.background),
+            border: Some(config.border_color),
             border_width: config.border_width,
-            border_color: config.border_color,
+            corners: config.radius,
+            shadow: config.shadow,
+        };
+        let bar = Self {
+            frame,
             padding: config.padding,
             spacing: config.spacing,
             sizing,
@@ -154,6 +155,7 @@ impl Bar {
             },
             margin: config.margin,
             offset: [0.0, 0.0],
+            outset: outset(&frame),
             width: Length::Auto,
             height: Length::Fixed(config.height),
             entrance: Some(Entrance {
@@ -222,7 +224,7 @@ impl Bar {
     }
 
     /// Where the bar's background is drawn in the layer, which can be wider during a glide.
-    fn frame(&self, area: Rect) -> Rect {
+    fn strip(&self, area: Rect) -> Rect {
         let width = self.shown.unwrap_or(area.width).min(area.width);
         let x = match self.align {
             EdgeAlign::Start => area.x,
@@ -401,12 +403,8 @@ impl Widget for Bar {
     }
 
     fn render(&self, area: Rect) -> Scene {
-        let area = self.frame(area);
-        let mut scene = Scene::new().rounded_rect(area, self.radius, self.background);
-        if self.border_width > 0.0 {
-            scene =
-                scene.rounded_rect_outline(area, self.radius, self.border_color, self.border_width);
-        }
+        let area = self.strip(area);
+        let mut scene = Scene::new().framed(area, &self.frame);
         for (slot, index, rect) in self.layout(area) {
             for command in self.slots[slot][index].render(rect).into_commands() {
                 scene = scene.command(command);
@@ -429,7 +427,7 @@ impl Widget for Bar {
     }
 
     fn pointer(&mut self, input: LayerInput, area: Rect) -> Response {
-        let layout = self.layout(self.frame(area));
+        let layout = self.layout(self.strip(area));
         // The bar and every module that moves get their frame.
         if let InputKind::Frame(elapsed) = input.kind {
             let mut response = Response {
@@ -649,10 +647,7 @@ mod tests {
     /// A bar without modules, 4 of padding and 6 of spacing.
     fn test_bar() -> Bar {
         Bar {
-            radius: 0.0,
-            background: Color::rgba(0, 0, 0, 1.0),
-            border_width: 0.0,
-            border_color: Color::rgba(0, 0, 0, 1.0),
+            frame: Frame::default(),
             padding: Sides::all(4.0),
             spacing: 6.0,
             sizing: Sizing::Fixed(1000.0),
@@ -825,7 +820,7 @@ mod tests {
                 width: 300.0,
                 height: 48.0,
             };
-            bar.frame(area).x
+            bar.strip(area).x
         };
         assert_eq!(frame(EdgeAlign::Start), 0.0);
         assert_eq!(frame(EdgeAlign::Center), 100.0);

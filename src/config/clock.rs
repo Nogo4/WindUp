@@ -1,8 +1,8 @@
 use serde::Deserialize;
 
-use super::validate::{easing, font_weight, from_str, hex_color, length, non_negative, positive};
+use super::validate::{easing, font_weight, from_str, length, non_negative, positive};
 use super::{Length, Position, TimeFormat};
-use crate::render::{Color, Easing};
+use crate::render::{Color, Corners, Easing, Paint, Shadow};
 
 /// The `[clock]` section.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -22,12 +22,13 @@ pub struct ClockConfig {
     /// Around the time, for the dimensions set to `auto`.
     #[serde(deserialize_with = "non_negative")]
     pub padding: f32,
+    pub radius: Corners,
+    pub background: Paint,
+    pub foreground: Paint,
+    pub border: Option<Paint>,
     #[serde(deserialize_with = "non_negative")]
-    pub radius: f32,
-    #[serde(deserialize_with = "hex_color")]
-    pub background: Color,
-    #[serde(deserialize_with = "hex_color")]
-    pub foreground: Color,
+    pub border_width: f32,
+    pub shadow: Option<Shadow>,
     pub font: FontConfig,
     pub animation: AnimationConfig,
 }
@@ -41,9 +42,12 @@ impl Default for ClockConfig {
             width: Length::Auto,
             height: Length::Fixed(40.0),
             padding: 24.0,
-            radius: 10.0,
-            background: Color::rgba(0x1e, 0x1e, 0x2e, 0.6),
-            foreground: Color::rgba(0xff, 0xff, 0xff, 1.0),
+            radius: 10.0.into(),
+            background: Color::rgba(0x1e, 0x1e, 0x2e, 0.6).into(),
+            foreground: Color::rgba(0xff, 0xff, 0xff, 1.0).into(),
+            border: None,
+            border_width: 1.0,
+            shadow: None,
             font: FontConfig::default(),
             animation: AnimationConfig::default(),
         }
@@ -132,7 +136,7 @@ mod tests {
         assert_eq!(c.format, "%H:%M".parse().unwrap());
         assert_eq!(c.position, Position::BottomRight);
         assert_eq!((c.width, c.height), (Length::Auto, Length::Fixed(32.5)));
-        assert_eq!((c.margin, c.padding, c.radius), (8.0, 16.0, 0.0));
+        assert_eq!((c.margin, c.padding, c.radius), (8.0, 16.0, 0.0.into()));
         assert_eq!(
             c.background,
             Color::rgba(0x11, 0x22, 0x33, 0x44 as f32 / 255.0)

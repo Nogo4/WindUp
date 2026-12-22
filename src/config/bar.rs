@@ -11,7 +11,7 @@ use super::validate::{
     optional_positive, optional_span, positive, sides, width,
 };
 use super::{Edge, EdgeAlign, Sides, Span, Width};
-use crate::render::{Color, Easing};
+use crate::render::{Color, Corners, Easing, Paint, Shadow};
 
 /// What can be placed in the bar's `left`, `center` and `right` lists.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -50,15 +50,14 @@ pub struct BarConfig {
     /// gap left to maximized windows with `reserve`.
     #[serde(deserialize_with = "sides")]
     pub margin: Sides,
-    #[serde(deserialize_with = "non_negative")]
-    pub radius: f32,
-    #[serde(deserialize_with = "hex_color")]
-    pub background: Color,
+    pub radius: Corners,
+    /// Around the bar, over the windows: it catches clicks as the bar does.
+    pub shadow: Option<Shadow>,
+    pub background: Paint,
     /// 0 draws no border.
     #[serde(deserialize_with = "non_negative")]
     pub border_width: f32,
-    #[serde(deserialize_with = "hex_color")]
-    pub border_color: Color,
+    pub border_color: Paint,
     /// Between the bar's edges and its modules.
     #[serde(deserialize_with = "sides")]
     pub padding: Sides,
@@ -94,10 +93,11 @@ impl Default for BarConfig {
             autohide: AutohideConfig::default(),
             height: 48.0,
             margin: Sides::all(0.0),
-            radius: 0.0,
-            background: Color::rgba(0x1e, 0x1e, 0x2e, 0.85),
+            radius: 0.0.into(),
+            shadow: None,
+            background: Color::rgba(0x1e, 0x1e, 0x2e, 0.85).into(),
             border_width: 0.0,
-            border_color: Color::rgba(0xff, 0xff, 0xff, 0.1),
+            border_color: Color::rgba(0xff, 0xff, 0xff, 0.1).into(),
             padding: Sides::all(4.0),
             spacing: 6.0,
             foreground: Color::rgba(0xcd, 0xd6, 0xf4, 1.0),
@@ -185,9 +185,9 @@ pub struct FontOverride {
 /// none at all (`background`: the module draws no background of its own).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct StyleOverride {
-    pub background: Option<Color>,
+    pub background: Option<Paint>,
     pub foreground: Option<Color>,
-    pub radius: Option<f32>,
+    pub radius: Option<Corners>,
     pub padding: Option<f32>,
     pub font: FontOverride,
 }
@@ -209,12 +209,10 @@ macro_rules! module_config {
         #[serde(default, deny_unknown_fields)]
         pub struct $name {
             /// Behind the whole module. Left out: none.
-            #[serde(deserialize_with = "optional_hex_color")]
-            pub background: Option<Color>,
+            pub background: Option<Paint>,
             #[serde(deserialize_with = "optional_hex_color")]
             pub foreground: Option<Color>,
-            #[serde(deserialize_with = "optional_non_negative")]
-            pub radius: Option<f32>,
+            pub radius: Option<Corners>,
             /// Between the module's background and its content, left and right.
             #[serde(deserialize_with = "optional_non_negative")]
             pub padding: Option<f32>,
@@ -320,8 +318,7 @@ macro_rules! popup_config {
         #[derive(Debug, Clone, PartialEq, Deserialize)]
         #[serde(default, deny_unknown_fields)]
         pub struct $name {
-            #[serde(deserialize_with = "hex_color")]
-            pub background: Color,
+            pub background: Paint,
             /// Left out: the bar's.
             #[serde(deserialize_with = "optional_hex_color")]
             pub foreground: Option<Color>,
@@ -330,8 +327,7 @@ macro_rules! popup_config {
             /// 0 draws no border.
             #[serde(deserialize_with = "non_negative")]
             pub border_width: f32,
-            #[serde(deserialize_with = "hex_color")]
-            pub border_color: Color,
+            pub border_color: Paint,
             /// Under the popup, fading out around it. Fully transparent: none.
             #[serde(deserialize_with = "hex_color")]
             pub shadow: Color,
@@ -351,11 +347,11 @@ macro_rules! popup_config {
         impl Default for $name {
             fn default() -> Self {
                 Self {
-                    background: Color::rgba(0x1e, 0x1e, 0x2e, 0.96),
+                    background: Color::rgba(0x1e, 0x1e, 0x2e, 0.96).into(),
                     foreground: None,
                     radius: 8.0,
                     border_width: 1.0,
-                    border_color: Color::rgba(0xff, 0xff, 0xff, 0.1),
+                    border_color: Color::rgba(0xff, 0xff, 0xff, 0.1).into(),
                     shadow: Color::rgba(0, 0, 0, 0.35),
                     gap: 8.0,
                     font: FontOverride::default(),
@@ -384,8 +380,7 @@ popup_config! {
         #[serde(deserialize_with = "non_negative")]
         item_radius: f32 = 6.0,
         /// Behind the item under the pointer or chosen with the arrow keys.
-        #[serde(deserialize_with = "hex_color")]
-        hover: Color = Color::rgba(0xff, 0xff, 0xff, 0.08),
+        hover: Paint = Color::rgba(0xff, 0xff, 0xff, 0.08).into(),
         /// The line between groups of items. Fully transparent: none.
         #[serde(deserialize_with = "hex_color")]
         separator: Color = Color::rgba(0xff, 0xff, 0xff, 0.08),
@@ -425,20 +420,15 @@ module_config! {
         /// Between two buttons.
         #[serde(deserialize_with = "non_negative")]
         gap: f32 = 4.0,
-        #[serde(deserialize_with = "non_negative")]
-        button_radius: f32 = 6.0,
+        button_radius: Corners = 6.0.into(),
         /// Behind the workspace shown on the focused monitor.
-        #[serde(deserialize_with = "hex_color")]
-        active: Color = Color::rgba(0xff, 0xff, 0xff, 0.18),
+        active: Paint = Color::rgba(0xff, 0xff, 0xff, 0.18).into(),
         /// Behind a workspace shown on another monitor.
-        #[serde(deserialize_with = "hex_color")]
-        shown: Color = Color::rgba(0xff, 0xff, 0xff, 0.07),
+        shown: Paint = Color::rgba(0xff, 0xff, 0xff, 0.07).into(),
         /// Behind a hidden workspace where a window asked for attention.
-        #[serde(deserialize_with = "hex_color")]
-        urgent: Color = Color::rgba(0xf3, 0x8b, 0xa8, 0.45),
+        urgent: Paint = Color::rgba(0xf3, 0x8b, 0xa8, 0.45).into(),
         /// Behind the button under the pointer.
-        #[serde(deserialize_with = "hex_color")]
-        hover: Color = Color::rgba(0xff, 0xff, 0xff, 0.1),
+        hover: Paint = Color::rgba(0xff, 0xff, 0xff, 0.1).into(),
         /// Text of each workspace instead of its number: the first is workspace 1's.
         labels: Vec<String> = Vec::new(),
     }
@@ -460,20 +450,15 @@ module_config! {
         /// Between two buttons.
         #[serde(deserialize_with = "non_negative")]
         gap: f32 = 4.0,
-        #[serde(deserialize_with = "non_negative")]
-        button_radius: f32 = 6.0,
+        button_radius: Corners = 6.0.into(),
         /// Behind the button of the window that has the focus.
-        #[serde(deserialize_with = "hex_color")]
-        active: Color = Color::rgba(0xff, 0xff, 0xff, 0.14),
+        active: Paint = Color::rgba(0xff, 0xff, 0xff, 0.14).into(),
         /// Behind the button under the pointer.
-        #[serde(deserialize_with = "hex_color")]
-        hover: Color = Color::rgba(0xff, 0xff, 0xff, 0.08),
+        hover: Paint = Color::rgba(0xff, 0xff, 0xff, 0.08).into(),
         /// Behind the button held down.
-        #[serde(deserialize_with = "hex_color")]
-        pressed: Color = Color::rgba(0xff, 0xff, 0xff, 0.05),
+        pressed: Paint = Color::rgba(0xff, 0xff, 0xff, 0.05).into(),
         /// Behind the button of a window asking for attention, until it gets the focus.
-        #[serde(deserialize_with = "hex_color")]
-        attention: Color = Color::rgba(0xf3, 0x8b, 0xa8, 0.45),
+        attention: Paint = Color::rgba(0xf3, 0x8b, 0xa8, 0.45).into(),
         indicator: Indicator = Indicator::Line,
         /// Left out: the foreground, faded for windows that do not have the focus.
         #[serde(deserialize_with = "optional_hex_color")]
@@ -522,7 +507,7 @@ mod tests {
         assert_eq!(b.edge, Edge::Top);
         assert_eq!(
             (b.height, b.margin, b.radius),
-            (36.0, Sides::all(8.0), 12.0)
+            (36.0, Sides::all(8.0), 12.0.into())
         );
         assert_eq!(b.background, Color::rgba(0, 0, 0, 1.0));
         assert_eq!(b.border_width, 1.0);
@@ -611,8 +596,8 @@ mod tests {
             "##);
         let tasks = &b.tasks;
         let style = tasks.style();
-        assert_eq!(style.background, Some(Color::rgba(0xff, 0, 0, 1.0)));
-        assert_eq!((style.radius, style.padding), (Some(4.0), None));
+        assert_eq!(style.background, Some(Color::rgba(0xff, 0, 0, 1.0).into()));
+        assert_eq!((style.radius, style.padding), (Some(4.0.into()), None));
         assert_eq!((style.font.size, style.font.family), (Some(11.0), None));
         assert!(!tasks.pinned);
         assert_eq!(tasks.multi_window, MultiWindow::Chain);

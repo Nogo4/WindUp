@@ -7,6 +7,7 @@ mod hide;
 mod layout;
 mod load;
 mod notifications;
+mod paint;
 mod paths;
 mod shortcuts;
 mod time_format;

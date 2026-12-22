@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use super::{Component, Widget};
+use super::{Component, Widget, outset};
 use crate::config::{NotificationsConfig, Position, Sides};
 use crate::model::{LocalTime, Notification, NotificationId, State, Topic};
 use crate::render::*;
@@ -21,8 +21,7 @@ pub struct Notifications {
     max: usize,
     gap: f32,
     padding: f32,
-    radius: f32,
-    background: Color,
+    frame: Frame,
     foreground: Color,
     /// The application name: the foreground, faded.
     secondary: Color,
@@ -66,13 +65,19 @@ impl Notifications {
         };
         let lines = [line(&app_style)?, line(&title_style)?, line(&body_style)?];
         let foreground = config.foreground;
+        let frame = Frame {
+            background: Some(config.background),
+            border: config.border,
+            border_width: config.border_width,
+            corners: config.radius,
+            shadow: config.shadow,
+        };
         let notifications = Self {
             duration: config.duration,
             max: config.max,
             gap: config.gap,
             padding: config.padding,
-            radius: config.radius,
-            background: config.background,
+            frame,
             foreground,
             secondary: Color {
                 a: foreground.a * 0.7,
@@ -95,6 +100,7 @@ impl Notifications {
             position: config.position,
             margin: Sides::all(config.margin),
             offset: [0.0, 0.0],
+            outset: outset(&frame),
             width: config.width,
             height: config.height,
             // The layer is empty when it appears: each notification would need its own.
@@ -169,7 +175,7 @@ impl Notifications {
             .collect::<Vec<_>>()
             .join(" ");
         scene
-            .rounded_rect(rect, self.radius, self.background)
+            .framed(rect, &self.frame)
             .text(
                 notification.app.clone(),
                 line(top, app_line),

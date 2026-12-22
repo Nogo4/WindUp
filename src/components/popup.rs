@@ -47,7 +47,7 @@ pub struct MenuRequest {
 pub enum Tip {
     #[default]
     Keep,
-    Show(TooltipRequest),
+    Show(Box<TooltipRequest>),
     Hide,
 }
 
@@ -62,11 +62,11 @@ pub struct TooltipRequest {
 /// The box every popup is drawn in, once what its section leaves out was taken from the bar.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Frame {
-    pub background: Color,
+    pub background: Paint,
     pub foreground: Color,
     pub radius: f32,
     pub border_width: f32,
-    pub border_color: Color,
+    pub border_color: Paint,
     pub shadow: Color,
     pub gap: f32,
     pub font: TextStyle,
@@ -81,7 +81,7 @@ pub struct MenuStyle {
     pub item_height: f32,
     pub item_padding: f32,
     pub item_radius: f32,
-    pub hover: Color,
+    pub hover: Paint,
     pub separator: Color,
     pub icon_size: f32,
     pub min_width: f32,

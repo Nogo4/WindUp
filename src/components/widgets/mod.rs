@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use anyhow::anyhow;
 
-use super::{Action, Component, Entrance, Response, Widget};
+use super::{Action, Component, Entrance, Response, Widget, outset};
 use crate::config::{Align, GaugeConfig, Piece, Sides, Style, WidgetConfig, parse_format};
 use crate::model::{MouseButton, State, Topic};
 use crate::render::*;
@@ -35,13 +35,10 @@ pub struct SystemWidget {
     padding: f32,
     spacing: f32,
     align: Align,
-    radius: f32,
-    background: Color,
-    foreground: Color,
-    icon_color: Option<Color>,
-    border: Option<Color>,
-    border_width: f32,
-    hover_background: Option<Color>,
+    frame: Frame,
+    foreground: Paint,
+    icon_color: Option<Paint>,
+    hover_background: Option<Paint>,
     gauge: Option<GaugeConfig>,
     /// Sorted by `from`.
     levels: Vec<Styled>,
@@ -190,6 +187,13 @@ impl SystemWidget {
             height: (row_height + gauge_height + 2.0 * config.padding).ceil(),
         };
 
+        let frame = Frame {
+            background: Some(config.background),
+            border: config.border,
+            border_width: config.border_width,
+            corners: config.radius,
+            shadow: config.shadow,
+        };
         let widget = Self {
             options,
             pieces,
@@ -203,12 +207,9 @@ impl SystemWidget {
             padding: config.padding,
             spacing,
             align: config.align,
-            radius: config.radius,
-            background: config.background,
+            frame,
             foreground: config.foreground,
             icon_color: config.icon_color,
-            border: config.border,
-            border_width: config.border_width,
             hover_background: config.hover_background,
             gauge: config.gauge,
             levels,
@@ -224,6 +225,7 @@ impl SystemWidget {
             position: config.position,
             margin: Sides::all(config.margin),
             offset: config.offset,
+            outset: outset(&frame),
             width: config.width,
             height: config.height,
             entrance: Some(Entrance {
@@ -296,12 +298,12 @@ impl Widget for SystemWidget {
     fn render(&self, area: Rect) -> Scene {
         // A state wins over a level, which wins over the widget's own value.
         let layers: Vec<&Styled> = self.state().into_iter().chain(self.level()).collect();
-        let pick = |of: fn(&Style) -> Option<Color>| layers.iter().find_map(|l| of(&l.style));
-        let mut background = pick(|s| s.background).unwrap_or(self.background);
+        let pick = |of: fn(&Style) -> Option<Paint>| layers.iter().find_map(|l| of(&l.style));
+        let mut background = pick(|s| s.background).or(self.frame.background);
         if self.hovered
             && let Some(hover) = self.hover_background
         {
-            background = hover;
+            background = Some(hover);
         }
         let foreground = pick(|s| s.foreground).unwrap_or(self.foreground);
         let icon_color = pick(|s| s.icon_color)
@@ -316,16 +318,16 @@ impl Widget for SystemWidget {
             .find_map(|l| l.pieces.as_ref())
             .unwrap_or(&self.pieces);
 
-        let mut scene = Scene::new().rounded_rect(area, self.radius, background);
-        if let Some(border) = pick(|s| s.border).or(self.border) {
-            let width = layers
+        let frame = Frame {
+            background,
+            border: pick(|s| s.border).or(self.frame.border),
+            border_width: layers
                 .iter()
                 .find_map(|l| l.style.border_width)
-                .unwrap_or(self.border_width);
-            if width > 0.0 {
-                scene = scene.rounded_rect_outline(area, self.radius, border, width);
-            }
-        }
+                .unwrap_or(self.frame.border_width),
+            ..self.frame
+        };
+        let mut scene = Scene::new().framed(area, &frame);
 
         let content = Rect {
             x: area.x + self.padding,
@@ -388,7 +390,7 @@ impl Widget for SystemWidget {
             if width > 0.0 {
                 let fill = pick(|s| s.fill).unwrap_or(gauge.fill);
                 let bar = Rect { width, ..track };
-                scene = scene.rounded_rect(bar, gauge.radius.min(width / 2.0), fill);
+                scene = scene.rounded_rect(bar, gauge.radius, fill);
             }
         }
         scene
@@ -398,15 +400,18 @@ impl Widget for SystemWidget {
         SystemWidget::interactive(self)
     }
 
-    fn pointer(&mut self, input: LayerInput, _area: Rect) -> Response {
+    fn pointer(&mut self, input: LayerInput, area: Rect) -> Response {
+        // The layer also covers the shadow, which is not the card.
+        let inside = self.frame.shadow.is_none() || area.contains(input.x, input.y);
         let hovered = match input.kind {
-            InputKind::Move => true,
+            InputKind::Move => inside,
             InputKind::Leave => false,
             _ => self.hovered,
         };
         let redraw = hovered != self.hovered && self.hover_background.is_some();
         self.hovered = hovered;
         let launch = match input.kind {
+            _ if !inside => None,
             InputKind::Release(MouseButton::Left) => self.on_click.clone(),
             InputKind::Release(MouseButton::Right) => self.on_right_click.clone(),
             InputKind::Release(MouseButton::Middle) => self.on_middle_click.clone(),
@@ -457,23 +462,23 @@ mod tests {
         state
     }
 
-    fn texts(scene: &Scene) -> Vec<(&str, Color)> {
+    fn texts(scene: &Scene) -> Vec<(&str, Paint)> {
         scene
             .commands()
             .iter()
             .filter_map(|c| match c {
-                DrawCommand::Text { text, color, .. } => Some((text.as_str(), *color)),
+                DrawCommand::Text { text, paint, .. } => Some((text.as_str(), *paint)),
                 _ => None,
             })
             .collect()
     }
 
-    fn rects(scene: &Scene) -> Vec<(Rect, Color)> {
+    fn rects(scene: &Scene) -> Vec<(Rect, Paint)> {
         scene
             .commands()
             .iter()
             .filter_map(|c| match c {
-                DrawCommand::RoundedRect { rect, color, .. } => Some((*rect, *color)),
+                DrawCommand::RoundedRect { rect, paint, .. } => Some((*rect, *paint)),
                 _ => None,
             })
             .collect()
@@ -542,7 +547,7 @@ mod tests {
     fn the_gauge_fills_with_the_percentage() {
         let mut w = widget(WidgetConfig {
             gauge: Some(GaugeConfig {
-                fill: GREEN,
+                fill: GREEN.into(),
                 ..Default::default()
             }),
             ..Default::default()
@@ -561,7 +566,7 @@ mod tests {
         let level = |from: f32, color| Style {
             from: Some(from),
             icon: Some(format!("{from}")),
-            foreground: Some(color),
+            foreground: Some(Color::into(color)),
             ..Default::default()
         };
         let mut w = widget(WidgetConfig {
@@ -573,7 +578,10 @@ mod tests {
         w.update(&cpu(10));
         assert_eq!(texts(&w.render())[0].0, "i");
         w.update(&cpu(60));
-        assert_eq!(texts(&w.render()), [("50", GREEN), ("CPU 60%", GREEN)]);
+        assert_eq!(
+            texts(&w.render()),
+            [("50", GREEN.into()), ("CPU 60%", GREEN.into())]
+        );
         w.update(&cpu(95));
         assert_eq!(texts(&w.render())[1].1, RED);
     }
@@ -591,14 +599,14 @@ mod tests {
             format: Some("{level}".into()),
             levels: vec![Style {
                 from: Some(50.0),
-                foreground: Some(GREEN),
+                foreground: Some(GREEN.into()),
                 ..Default::default()
             }],
             states: [(
                 "muted".to_string(),
                 Style {
                     format: Some("MUTE {level}".into()),
-                    foreground: Some(RED),
+                    foreground: Some(RED.into()),
                     ..Default::default()
                 },
             )]
@@ -606,9 +614,9 @@ mod tests {
             ..Default::default()
         });
         w.update(&volume(80, false));
-        assert_eq!(texts(&w.render())[0], ("80", GREEN));
+        assert_eq!(texts(&w.render())[0], ("80", GREEN.into()));
         w.update(&volume(80, true));
-        assert_eq!(texts(&w.render())[0], ("MUTE 80", RED));
+        assert_eq!(texts(&w.render())[0], ("MUTE 80", RED.into()));
         // The card is as wide as its widest format: "MUTE 000".
         assert_eq!(w.size().width, 8.0 * 8.0 + 20.0);
     }
@@ -707,7 +715,7 @@ mod tests {
     fn hover_changes_the_background() {
         let mut w = widget(WidgetConfig {
             on_click: Some("taskmgr".into()),
-            hover_background: Some(RED),
+            hover_background: Some(RED.into()),
             ..Default::default()
         });
         let moved = LayerInput::default();

@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use crate::config::{Length, Position, Sides};
 use crate::model::{AppId, State, Topic, WindowId};
-use crate::render::{AnimatedProperty, Animation, Easing, LayerInput, Rect, Scene, Size};
+use crate::render::{AnimatedProperty, Animation, Easing, Frame, LayerInput, Rect, Scene, Size};
 pub use popup::{Menu, MenuItem, MenuRequest, Tip, TooltipRequest};
 
 /// What each kind of element (clock, bar, launcher…) does its own way.
@@ -120,6 +120,8 @@ pub struct Component {
     pub margin: Sides,
     /// Moves the layer from where `position` puts it, in DIPs: x to the right, y down.
     pub offset: [f32; 2],
+    /// Room in the layer around the component for what it draws outside of itself (a shadow).
+    pub outset: Sides,
     pub width: Length,
     pub height: Length,
     pub entrance: Option<Entrance>,
@@ -157,7 +159,11 @@ impl Component {
     /// past its edge but for the peek, or in place.
     pub fn retreat(&self, from: f32, hidden: bool) -> Option<Animation> {
         let retreat = self.retreat?;
-        let away = (self.edge_margin() + self.size().height - retreat.peek).max(0.0);
+        let mut away = (self.edge_margin() + self.size().height - retreat.peek).max(0.0);
+        if retreat.peek == 0.0 {
+            // Nothing is left in sight, not even its shadow.
+            away += self.far_outset();
+        }
         let to = match (hidden, self.at_top()) {
             (false, _) => 0.0,
             (true, true) => -away,
@@ -194,8 +200,8 @@ impl Component {
     /// margin on the edge side is inside the layer.
     pub fn bounds(&self, screen: Rect) -> Rect {
         let size = self.size();
-        let margin = self.margin;
-        let height = self.edge_margin() + size.height;
+        let (margin, outset) = (self.margin, self.outset);
+        let height = self.edge_room() + size.height + self.far_outset();
         let x = match self.position {
             Position::TopLeft | Position::BottomLeft => screen.x + margin.left,
             // Centered in the room the margins leave, so unequal margins move it aside.
@@ -208,15 +214,17 @@ impl Component {
                 screen.x + screen.width - margin.right - size.width
             }
         };
+        // The room beyond the margin is off the screen, unless `offset` brings it back.
+        let beyond = self.edge_room() - self.edge_margin();
         let y = if self.at_top() {
-            screen.y
+            screen.y - beyond
         } else {
-            screen.y + screen.height - height
+            screen.y + screen.height + beyond - height
         };
         Rect {
-            x: x + self.offset[0],
+            x: x + self.offset[0] - outset.left,
             y: y + self.offset[1],
-            width: size.width,
+            width: size.width + outset.horizontal(),
             height,
         }
     }
@@ -225,8 +233,12 @@ impl Component {
     fn area(&self) -> Rect {
         let size = self.size();
         Rect {
-            x: 0.0,
-            y: if self.at_top() { self.margin.top } else { 0.0 },
+            x: self.outset.left,
+            y: if self.at_top() {
+                self.edge_room()
+            } else {
+                self.outset.top
+            },
             width: size.width,
             height: size.height,
         }
@@ -237,7 +249,7 @@ impl Component {
         if entrance.duration.is_zero() {
             return None;
         }
-        let distance = self.edge_margin() + self.size().height;
+        let distance = self.edge_margin() + self.size().height + self.far_outset();
         Some(Animation {
             property: AnimatedProperty::OffsetY,
             from: if self.at_top() { -distance } else { distance },
@@ -245,6 +257,30 @@ impl Component {
             duration: entrance.duration,
             easing: entrance.easing,
         })
+    }
+
+    /// Room for the shadow on the side away from the edge.
+    fn far_outset(&self) -> f32 {
+        if self.at_top() {
+            self.outset.bottom
+        } else {
+            self.outset.top
+        }
+    }
+
+    /// What the layer has between the component and the edge it is placed against: the margin,
+    /// or more if an `offset` moves it away from there and its shadow needs it.
+    fn edge_room(&self) -> f32 {
+        let outset = if self.at_top() {
+            self.outset.top
+        } else {
+            self.outset.bottom
+        };
+        if self.offset[1] == 0.0 {
+            self.edge_margin()
+        } else {
+            self.edge_margin().max(outset)
+        }
     }
 
     /// The margin between the component and the edge it is placed against.
@@ -261,6 +297,17 @@ impl Component {
             self.position,
             Position::TopLeft | Position::TopCenter | Position::TopRight
         )
+    }
+}
+
+/// The room around a component for the shadow of `frame`.
+pub fn outset(frame: &Frame) -> Sides {
+    let [top, right, bottom, left] = frame.reach();
+    Sides {
+        top,
+        bottom,
+        left,
+        right,
     }
 }
 
@@ -309,6 +356,7 @@ mod tests {
             position,
             margin: Sides::all(10.0),
             offset: [0.0, 0.0],
+            outset: Sides::default(),
             width: Length::Fixed(64.0),
             height: Length::Fixed(30.0),
             entrance: Some(Entrance {
@@ -384,6 +432,28 @@ mod tests {
         component.offset = [-70.0, 5.0];
         let after = component.bounds(SCREEN);
         assert_eq!((after.x, after.y), (before.x - 70.0, before.y + 5.0));
+    }
+
+    #[test]
+    fn a_shadow_makes_the_layer_larger_without_moving_the_component() {
+        for position in [Position::TopLeft, Position::BottomRight] {
+            for offset in [[0.0, 0.0], [5.0, 30.0]] {
+                let mut component = at(position);
+                component.offset = offset;
+                let place = |c: &Component| {
+                    let bounds = c.bounds(SCREEN);
+                    c.area().offset(bounds.x, bounds.y)
+                };
+                let before = place(&component);
+                component.outset = Sides::all(25.0);
+                assert_eq!(place(&component), before, "{position:?} {offset:?}");
+                let bounds = component.bounds(SCREEN);
+                assert_eq!(bounds.width, 64.0 + 50.0);
+                // Off the screen, the shadow needs no room.
+                let edge = if offset[1] == 0.0 { 10.0 } else { 25.0 };
+                assert_eq!(bounds.height, edge + 30.0 + 25.0);
+            }
+        }
     }
 
     #[test]
