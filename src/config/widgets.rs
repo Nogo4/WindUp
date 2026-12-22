@@ -30,6 +30,8 @@ pub enum WidgetKind {
     LockKeys,
     /// The player Windows shows first in its media panel.
     Media,
+    /// The time and the date.
+    Time,
 }
 
 /// What a placeholder's widest value looks like, for an `auto` width.
@@ -50,6 +52,32 @@ pub enum Sample {
 }
 
 const ON_OFF: &[&str] = &["on", "off"];
+
+/// From Sunday, as Windows counts them.
+pub const WEEKDAYS: &[&str] = &[
+    "sunday",
+    "monday",
+    "tuesday",
+    "wednesday",
+    "thursday",
+    "friday",
+    "saturday",
+];
+
+pub const MONTHS: &[&str] = &[
+    "january",
+    "february",
+    "march",
+    "april",
+    "may",
+    "june",
+    "july",
+    "august",
+    "september",
+    "october",
+    "november",
+    "december",
+];
 
 impl WidgetKind {
     /// The placeholders `format` may use.
@@ -94,6 +122,18 @@ impl WidgetKind {
                 ("num", Label(ON_OFF)),
                 ("scroll", Label(ON_OFF)),
             ],
+            WidgetKind::Time => &[
+                ("hour", Digits(2)),
+                ("hour12", Digits(2)),
+                ("period", Label(&["am", "pm"])),
+                ("minute", Digits(2)),
+                ("second", Digits(2)),
+                ("weekday", Label(WEEKDAYS)),
+                ("day", Digits(2)),
+                ("month", Digits(2)),
+                ("month_name", Label(MONTHS)),
+                ("year", Digits(4)),
+            ],
             WidgetKind::Media => &[
                 ("title", Name),
                 ("artist", Name),
@@ -112,7 +152,7 @@ impl WidgetKind {
     pub fn states(self) -> &'static [&'static str] {
         match self {
             WidgetKind::Cpu | WidgetKind::Memory | WidgetKind::Disk | WidgetKind::Network => &[],
-            WidgetKind::Keyboard => &[],
+            WidgetKind::Keyboard | WidgetKind::Time => &[],
             WidgetKind::Connection => &["disconnected", "local", "limited"],
             WidgetKind::Wifi => &["disconnected"],
             WidgetKind::Volume => &["no-device", "muted"],
@@ -137,6 +177,7 @@ impl WidgetKind {
             WidgetKind::Keyboard => "{lang}",
             WidgetKind::LockKeys => "CAPS {caps}",
             WidgetKind::Media => "{artist} – {title}",
+            WidgetKind::Time => "{hour}:{minute}",
         }
     }
 
@@ -176,6 +217,25 @@ pub fn default_label(word: &str) -> &str {
         "paused" => "Paused",
         "changing" => "Loading",
         "stopped" => "Stopped",
+        "sunday" => "Sunday",
+        "monday" => "Monday",
+        "tuesday" => "Tuesday",
+        "wednesday" => "Wednesday",
+        "thursday" => "Thursday",
+        "friday" => "Friday",
+        "saturday" => "Saturday",
+        "january" => "January",
+        "february" => "February",
+        "march" => "March",
+        "april" => "April",
+        "may" => "May",
+        "june" => "June",
+        "july" => "July",
+        "august" => "August",
+        "september" => "September",
+        "october" => "October",
+        "november" => "November",
+        "december" => "December",
         other => other,
     }
 }
@@ -595,6 +655,7 @@ mod tests {
             WidgetKind::Battery,
             WidgetKind::LockKeys,
             WidgetKind::Media,
+            WidgetKind::Time,
         ] {
             for word in kind.labels() {
                 assert!(!default_label(word).is_empty(), "{word}");

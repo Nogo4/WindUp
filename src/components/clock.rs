@@ -33,6 +33,7 @@ impl Clock {
             hour: 0,
             minute: 0,
             second: 0,
+            ..Default::default()
         };
         let text = measurer.measure(&config.format.format(zeros), &style)?;
         let natural = Size {
@@ -130,6 +131,7 @@ mod tests {
                 hour,
                 minute,
                 second,
+                ..Default::default()
             }),
             ..Default::default()
         }

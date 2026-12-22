@@ -502,6 +502,7 @@ mod tests {
             hour: 0,
             minute,
             second,
+            ..Default::default()
         })
     }
 

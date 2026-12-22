@@ -288,6 +288,7 @@ mod tests {
                 hour: 0,
                 minute: 0,
                 second,
+                ..Default::default()
             }),
             notifications: Some(ids.iter().copied().map(notification).collect()),
             ..State::default()

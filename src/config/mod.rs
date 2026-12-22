@@ -31,8 +31,8 @@ pub use paths::default_path;
 pub use shortcuts::ShortcutsConfig;
 pub use time_format::TimeFormat;
 pub use widgets::{
-    Align, GaugeConfig, Piece, Sample, Style, Units, WidgetConfig, WidgetKind, default_label,
-    parse_format,
+    Align, GaugeConfig, MONTHS, Piece, Sample, Style, Units, WEEKDAYS, WidgetConfig, WidgetKind,
+    default_label, parse_format,
 };
 pub use workspaces::{MonitorRef, SwitchStyle, WorkspacesConfig};
 

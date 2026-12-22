@@ -36,6 +36,10 @@ impl ClockTimer {
             hour: now.wHour as u8,
             minute: now.wMinute as u8,
             second: now.wSecond as u8,
+            year: now.wYear,
+            month: now.wMonth as u8,
+            day: now.wDay as u8,
+            weekday: now.wDayOfWeek as u8,
         }))
     }
 

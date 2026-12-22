@@ -86,6 +86,10 @@ mod tests {
         hour: 7,
         minute: 3,
         second: 9,
+        year: 2026,
+        month: 1,
+        day: 5,
+        weekday: 1,
     };
 
     fn format(text: &str) -> String {

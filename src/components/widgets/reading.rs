@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::time::SystemTime;
 
-use crate::config::{Sample, Units, WidgetConfig, WidgetKind, default_label};
+use crate::config::{MONTHS, Sample, Units, WEEKDAYS, WidgetConfig, WidgetKind, default_label};
 use crate::model::{Access, ConnectionKind, PlaybackStatus, PowerSource, RadioState, State, Topic};
 
 /// What the reading needs from the widget's config.
@@ -155,6 +155,7 @@ pub fn topics(kind: WidgetKind) -> &'static [Topic] {
         WidgetKind::Battery => &[Topic::Power],
         WidgetKind::Keyboard | WidgetKind::LockKeys => &[Topic::Keyboard],
         WidgetKind::Media => &[Topic::Media],
+        WidgetKind::Time => &[Topic::Time],
     }
 }
 
@@ -372,6 +373,38 @@ pub fn read(state: &State, o: &Options) -> Option<Reading> {
                 .with("scroll", locks.scroll),
             )
         }
+        WidgetKind::Time => {
+            let time = state.time?;
+            let word = |words: &[&'static str], index: usize| {
+                words.get(index).map_or(String::new(), |w| o.label(w))
+            };
+            let seconds =
+                u32::from(time.hour) * 3600 + u32::from(time.minute) * 60 + u32::from(time.second);
+            let hour12 = match time.hour % 12 {
+                0 => 12,
+                hour => hour,
+            };
+            Some(Reading::new(
+                // How much of the day is over.
+                seconds as f32 * 100.0 / 86_400.0,
+                vec![
+                    ("hour", format!("{:02}", time.hour)),
+                    ("hour12", hour12.to_string()),
+                    ("period", o.label(if time.hour < 12 { "am" } else { "pm" })),
+                    ("minute", format!("{:02}", time.minute)),
+                    ("second", format!("{:02}", time.second)),
+                    ("weekday", word(WEEKDAYS, time.weekday.into())),
+                    ("day", time.day.to_string()),
+                    ("month", format!("{:02}", time.month)),
+                    // No month 0: it gives no name rather than the wrong one.
+                    (
+                        "month_name",
+                        word(MONTHS, usize::from(time.month).wrapping_sub(1)),
+                    ),
+                    ("year", time.year.to_string()),
+                ],
+            ))
+        }
         WidgetKind::Media => {
             let Some(session) = state.current_media() else {
                 let empty =
@@ -427,6 +460,33 @@ mod tests {
         assert!(candidates.contains(&"444".to_string()));
         let rates = options.candidates(Sample::Rate);
         assert!(rates.contains(&"4444.4 MB/s".to_string()), "{rates:?}");
+    }
+
+    #[test]
+    fn the_time_has_a_date_and_a_twelve_hour_clock() {
+        let at = |hour| {
+            let time = crate::model::LocalTime {
+                hour,
+                minute: 5,
+                second: 0,
+                year: 2026,
+                month: 12,
+                day: 6,
+                weekday: 0,
+            };
+            read(&state(&[Event::Tick(time)]), &options(WidgetKind::Time)).unwrap()
+        };
+        let noon = at(12);
+        assert_eq!(
+            (field(&noon, "hour12"), field(&noon, "period")),
+            ("12", "pm")
+        );
+        assert_eq!(field(&at(0), "hour12"), "12");
+        assert_eq!(field(&noon, "weekday"), "Sunday");
+        assert_eq!(
+            (field(&noon, "day"), field(&noon, "month_name")),
+            ("6", "December")
+        );
     }
 
     fn options(kind: WidgetKind) -> Options {

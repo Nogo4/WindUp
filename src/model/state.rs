@@ -191,6 +191,7 @@ mod tests {
             hour: 9,
             minute: 5,
             second: 30,
+            ..Default::default()
         };
         state.apply(&Event::Tick(time));
         assert_eq!(state.time, Some(time));
