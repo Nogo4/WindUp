@@ -44,8 +44,13 @@ impl Images {
 
     /// `None` when the image is gone from the store or is not a readable picture.
     pub fn bitmap(&self, dc: &ID2D1DeviceContext, id: ImageId) -> Option<ID2D1Bitmap> {
-        self.bitmaps
-            .borrow_mut()
+        let mut bitmaps = self.bitmaps.borrow_mut();
+        if !bitmaps.contains_key(&id) {
+            // Each track brings its cover, a few megabytes once decoded: drop the ones that
+            // nothing refers to any more.
+            bitmaps.retain(|id, _| self.store.get(*id).is_some());
+        }
+        bitmaps
             .entry(id)
             .or_insert_with(|| {
                 self.decode(dc, id)
