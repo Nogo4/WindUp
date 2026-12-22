@@ -91,8 +91,8 @@ impl Options {
         };
         match sample {
             Sample::Text(text) => vec![text.to_string()],
-            Sample::Digits(digits) => vec!["0".repeat(digits)],
-            Sample::Decimal(digits) => vec![decimal(digits)],
+            Sample::Digits(digits) => each_digit(&"0".repeat(digits)),
+            Sample::Decimal(digits) => each_digit(&decimal(digits)),
             Sample::Rate => {
                 let units: &[&str] = match self.units {
                     Units::Bytes => &["B/s", "KB/s", "MB/s", "GB/s"],
@@ -101,13 +101,21 @@ impl Options {
                 // Up to 1023 (or 999) before the next unit.
                 units
                     .iter()
-                    .map(|unit| format!("{} {unit}", decimal(4)))
+                    .flat_map(|unit| each_digit(&format!("{} {unit}", decimal(4))))
                     .collect()
             }
             Sample::Label(words) => words.iter().map(|w| self.label(w)).collect(),
             Sample::Name => vec!["0".repeat(self.max_length)],
         }
     }
+}
+
+/// `zeros` written with each digit in turn: in some fonts, Segoe UI Semibold among them, a 4 is
+/// wider than a 0.
+fn each_digit(zeros: &str) -> Vec<String> {
+    ('0'..='9')
+        .map(|digit| zeros.replace('0', &digit.to_string()))
+        .collect()
 }
 
 /// One reading of what a widget shows.
@@ -410,6 +418,16 @@ mod tests {
         Event, KeyboardLayout, LockKeys, MediaSession, MediaSessionId, Throughput, Volume,
         WifiConnection,
     };
+
+    #[test]
+    fn the_widest_number_is_not_always_made_of_zeros() {
+        let options = options(WidgetKind::Cpu);
+        let candidates = options.candidates(Sample::Digits(3));
+        assert!(candidates.contains(&"000".to_string()));
+        assert!(candidates.contains(&"444".to_string()));
+        let rates = options.candidates(Sample::Rate);
+        assert!(rates.contains(&"4444.4 MB/s".to_string()), "{rates:?}");
+    }
 
     fn options(kind: WidgetKind) -> Options {
         Options::new(&WidgetConfig {
