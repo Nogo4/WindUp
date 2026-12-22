@@ -17,6 +17,8 @@ struct Mounted {
     screen: Screen,
     /// Put away, as last told to the backend.
     hidden: bool,
+    /// Lets clicks through, as last told to the backend.
+    passive: bool,
     /// The last slide given to the backend and when: where the layer is during it, to start
     /// the next one from there.
     motion: Option<(Animation, Instant)>,
@@ -59,10 +61,11 @@ impl App {
         // A component created after the first events shows the current values right away.
         component.update(&self.state);
         let bounds = component.bounds(screen.bounds);
-        let kind = if component.interactive() {
-            LayerKind::Interactive
-        } else {
+        let passive = !component.interactive();
+        let kind = if passive {
             LayerKind::Passive
+        } else {
+            LayerKind::Interactive
         };
         let layer = self.backend.create_layer(bounds, screen.scale, kind)?;
         self.backend.draw(layer, &component.render())?;
@@ -77,6 +80,7 @@ impl App {
             bounds,
             screen,
             hidden: false,
+            passive,
             motion: entrance.map(|animation| (animation, Instant::now())),
         });
         // A component that starts moving (a bar about to go away) needs its first frame.
@@ -246,13 +250,22 @@ impl App {
             if let Err(e) = self.backend.animate(mounted.layer, &animation) {
                 log::error!("sliding {}: {e:#}", mounted.component.name);
             }
-            // Away, it would catch clicks meant for the windows where it was.
-            let passive = hidden || !mounted.component.interactive();
-            self.backend.set_passive(mounted.layer, passive);
             mounted.motion = Some((animation, now));
             changed = true;
         }
+        self.sync_passive();
         changed
+    }
+
+    /// Away or showing nothing, a component would catch clicks meant for the windows under it.
+    fn sync_passive(&mut self) {
+        for mounted in &mut self.mounted {
+            let passive = mounted.hidden || !mounted.component.interactive();
+            if passive != mounted.passive {
+                mounted.passive = passive;
+                self.backend.set_passive(mounted.layer, passive);
+            }
+        }
     }
 
     /// Asks for the next frame while the component moves.
@@ -415,6 +428,7 @@ mod tests {
     struct FakeBackend {
         draws: Rc<RefCell<Vec<LayerId>>>,
         resizes: Rc<RefCell<Vec<Rect>>>,
+        passive: Rc<RefCell<Vec<bool>>>,
         layers: usize,
     }
 
@@ -434,7 +448,9 @@ mod tests {
             Ok(())
         }
         fn remove_layer(&mut self, _: LayerId) {}
-        fn set_passive(&mut self, _: LayerId, _: bool) {}
+        fn set_passive(&mut self, _: LayerId, passive: bool) {
+            self.passive.borrow_mut().push(passive);
+        }
         fn set_timer(&mut self, _: LayerId, _: std::time::Duration) {}
         fn request_frame(&mut self, _: LayerId) {}
         fn draw(&mut self, layer: LayerId, _: &Scene) -> anyhow::Result<()> {
@@ -469,6 +485,10 @@ mod tests {
                 width: 10.0 * digits as f32,
                 height: 20.0,
             }
+        }
+        /// Nothing to click before the first tick.
+        fn interactive(&self) -> bool {
+            self.minute.is_some_and(|minute| minute < 30)
         }
         fn update(&mut self, state: &State) -> bool {
             let minute = state.time.map(|t| t.minute);
@@ -559,6 +579,21 @@ mod tests {
         let widths: Vec<f32> = resizes.borrow().iter().map(|r| r.width).collect();
         // Empty, then one digit (5 and 6 alike), then two.
         assert_eq!(widths, [10.0, 20.0]);
+    }
+
+    #[test]
+    fn clicks_go_through_while_there_is_nothing_to_click() {
+        let passive = Rc::new(RefCell::new(Vec::new()));
+        let backend = FakeBackend {
+            passive: passive.clone(),
+            ..FakeBackend::default()
+        };
+        let mut app = App::new(Box::new(backend));
+        app.mount(minutes(), SCREEN).unwrap();
+        app.handle(tick(5, 0));
+        app.handle(tick(6, 0));
+        app.handle(tick(40, 0));
+        assert_eq!(*passive.borrow(), [false, true]);
     }
 
     #[test]

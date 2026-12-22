@@ -344,7 +344,13 @@ impl Widget for Card {
     }
 
     fn interactive(&self) -> bool {
-        self.root.interactive()
+        // Hidden, the card lets clicks through. Hovering does not count: it needs the pointer.
+        let visible = self.root.rules.iter().rev().filter(|rule| {
+            let mut conditions = rule.conditions.iter();
+            conditions.all(|condition| self.sources.holds(condition, false))
+        });
+        let visible = visible.filter_map(|rule| rule.change.visible).next();
+        visible.unwrap_or(true) && self.root.interactive()
     }
 
     fn pointer(&mut self, input: LayerInput, area: Rect) -> Response {

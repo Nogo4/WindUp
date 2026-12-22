@@ -280,6 +280,21 @@ fn hover_and_clicks_go_to_the_block_under_the_pointer() {
 }
 
 #[test]
+fn a_hidden_card_lets_clicks_through() {
+    let mut c = card(
+        r##"
+        text = "x"
+        on_click = "media:next"
+        when = [{ is = "volume.muted", visible = false }]"##,
+    );
+    let volume = |muted| state(&[Event::Volume(Volume { level: 30, muted })]);
+    c.update(&volume(false));
+    assert!(c.interactive());
+    c.update(&volume(true));
+    assert!(!c.interactive());
+}
+
+#[test]
 fn the_cover_follows_the_player() {
     let mut c = card(r#"image = "media.cover""#);
     let images = ImageStore::default();
