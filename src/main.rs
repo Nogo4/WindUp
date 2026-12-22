@@ -2,6 +2,7 @@ mod app;
 mod cli;
 mod components;
 mod config;
+mod desktop;
 mod model;
 mod platform;
 mod render;
@@ -9,22 +10,14 @@ mod sources;
 
 use std::path::Path;
 
-use anyhow::Context;
-
 use app::App;
 use components::Action;
-use components::bar::Bar;
-use components::cards::Card;
-use components::clock::Clock;
-use components::notifications::Notifications;
-use components::widgets::SystemWidget;
 use config::{Bind, BindAction, Config};
-use model::{Event, Image, ImageId, ImageStore, PixelRect, Shortcut, Target, Topic};
-use platform::appbar::AppBar;
+use desktop::Desktop;
+use model::{Event, ImageStore, PixelRect, Shortcut, Target, Topic};
 use platform::taskbar::Taskbar;
 use platform::workspaces::WorkspaceManager;
 use platform::{display, message_loop};
-use render::Screen;
 use render::dcomp::DCompBackend;
 use sources::{Sources, SwallowedShortcuts};
 
@@ -53,63 +46,18 @@ fn main() -> anyhow::Result<()> {
     };
 
     display::init_dpi_awareness();
-    let screen = display::primary_screen();
-
     let images = ImageStore::default();
     let mut app = App::new(Box::new(DCompBackend::new(images.clone())?));
-    // Dropped when `main` returns, like the taskbar: the room is given back.
-    let mut app_bars = Vec::new();
-    // Bars that go away when a window covers them need to know where the windows are.
-    let watch_areas = config
-        .bar
-        .as_ref()
-        .is_some_and(|bar| bar.autohide.mode == config::HideMode::Overlap);
-    let mut areas = Vec::new();
-    if let Some(bar) = config.bar {
-        for monitor in bar_monitors(&bar.monitors) {
-            let area = Screen::of(&monitor);
-            app.mount(Bar::component(bar.clone(), area.bounds, &monitor), area)?;
-            if bar.reserve && bar.autohide.mode != config::HideMode::Never {
-                log::warn!("bar: `reserve` is ignored with `autohide`");
-            } else if bar.reserve {
-                let thickness = (bar.reserved() * area.scale).round() as i32;
-                // Without it the bar still shows, over the windows.
-                match AppBar::reserve(monitor.bounds, bar.edge, thickness) {
-                    Ok(app_bar) => app_bars.push(app_bar),
-                    Err(e) => log::error!("reserving room for the bar: {e:#}"),
-                }
-            }
-        }
-    }
-    if let Some(clock) = config.clock {
-        let clock = Clock::component(clock, app.backend())?;
-        app.mount(clock, screen)?;
-    }
-    if let Some(notifications) = config.notifications {
-        let notifications = Notifications::component(notifications, app.backend())?;
-        app.mount(notifications, screen)?;
-    }
-
-    for (index, widget) in std::mem::take(&mut config.widgets).into_iter().enumerate() {
-        // A mistake in one widget (a bad placeholder, a font that fails) leaves the others.
-        match SystemWidget::component(widget, index, app.backend()) {
-            Ok(widget) => app.mount(widget, screen)?,
-            Err(e) => log::error!("{e:#}"),
-        }
-    }
-
     // Relative paths start from the config's folder, where the pictures of a theme are.
     let folder = path.parent().map(Path::to_path_buf).unwrap_or_default();
-    let mut picture = |file: &str| load_picture(&folder.join(file), &images);
-    for (index, card) in std::mem::take(&mut config.cards).into_iter().enumerate() {
-        // As with widgets, a mistake in one card leaves the others.
-        match Card::component(card, index, app.backend(), &mut picture) {
-            Ok(card) => app.mount(card, screen)?,
-            Err(e) => log::error!("{e:#}"),
-        }
-    }
+    // Dropped when `main` returns, like the taskbar: the room kept for the bars is given back.
+    let mut desktop = Desktop::new(&mut config, folder, images.clone());
+    desktop.show(display::monitors_left_to_right(), &mut app);
+    // Bars that go away when a window covers them need to know where the windows are.
+    let watch_areas = desktop.watches_windows();
+    let mut areas = Vec::new();
 
-    let mut topics = app.topics();
+    let mut topics = desktop.topics(&app);
     // Dropped when `main` returns, which shows the taskbar again whatever the way out (Ctrl+C,
     // error, panic).
     let taskbar = config
@@ -117,7 +65,7 @@ fn main() -> anyhow::Result<()> {
         .as_ref()
         .is_some_and(|hide| hide.taskbar)
         .then(Taskbar::hide);
-    if taskbar.is_some() || !app_bars.is_empty() {
+    if taskbar.is_some() {
         // Windows: the taskbar being shown again; Session: Explorer restarting.
         topics.extend([Topic::Windows, Topic::Session]);
     }
@@ -181,12 +129,10 @@ fn main() -> anyhow::Result<()> {
             if let Some(taskbar) = &taskbar {
                 taskbar.on_event(&event);
             }
-            for app_bar in &app_bars {
-                app_bar.on_event(&event);
-            }
             if let Some(workspaces) = &mut workspaces {
                 workspaces.on_event(&event);
             }
+            desktop.on_event(&event);
             if let Event::Shortcut(shortcut) = &event {
                 run_binds(&config.binds, *shortcut, workspaces.as_mut(), &mut app);
             }
@@ -208,16 +154,6 @@ fn main() -> anyhow::Result<()> {
     })?;
     log::info!("WindUp stopped");
     Ok(())
-}
-
-/// Puts the picture at `path` in the store, where it stays as long as WindUp runs.
-fn load_picture(path: &Path, images: &ImageStore) -> anyhow::Result<ImageId> {
-    let bytes = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
-    Ok(images.add(Image {
-        bytes: bytes.into(),
-        // The decoder finds out by itself.
-        format: String::new(),
-    }))
 }
 
 /// Sends where the windows in sight are, when it changed since `last`.
@@ -291,23 +227,4 @@ fn perform(action: Action, sources: &Sources, workspaces: Option<&mut WorkspaceM
             }
         }
     }
-}
-
-/// The monitors `[bar] monitors` names, left to right; every monitor when it names none.
-fn bar_monitors(wanted: &[config::MonitorRef]) -> Vec<model::Monitor> {
-    let monitors = display::monitors_left_to_right();
-    if wanted.is_empty() {
-        return monitors;
-    }
-    monitors
-        .iter()
-        .enumerate()
-        .filter(|(i, monitor)| {
-            wanted.iter().any(|w| match w {
-                config::MonitorRef::Index(n) => *n as usize == i + 1,
-                config::MonitorRef::Name(name) => *name == monitor.name,
-            })
-        })
-        .map(|(_, monitor)| monitor.clone())
-        .collect()
 }

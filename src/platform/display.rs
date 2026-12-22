@@ -1,5 +1,4 @@
-//! Screen information. `primary_screen` is temporary: most components only use the primary
-//! monitor until they follow the `Displays` events.
+//! Screen information.
 
 use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT};
 use windows::Win32::Graphics::Gdi::{
@@ -14,7 +13,6 @@ use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, MONITORINFOF_PRIMARY
 use windows::core::BOOL;
 
 use crate::model::{Monitor, PixelRect};
-use crate::render::{Rect, Screen};
 
 /// Without this, Windows virtualizes coordinates on scaled screens and stretches our output,
 /// which makes it blurry. Must run before any window is created.
@@ -26,23 +24,15 @@ pub fn init_dpi_awareness() {
     }
 }
 
-/// The primary monitor.
-pub fn primary_screen() -> Screen {
-    let monitor = monitors().into_iter().find(|m| m.primary);
-    monitor.map_or_else(
-        || Screen {
-            bounds: Rect::default(),
-            scale: 1.0,
-        },
-        |monitor| Screen::of(&monitor),
-    )
-}
-
 /// Every monitor, left to right (then top to bottom): the order `1`, `2`… of the config.
 pub fn monitors_left_to_right() -> Vec<Monitor> {
     let mut monitors = monitors();
-    monitors.sort_by_key(|m| (m.bounds.left, m.bounds.top));
+    sort_left_to_right(&mut monitors);
     monitors
+}
+
+pub fn sort_left_to_right(monitors: &mut [Monitor]) {
+    monitors.sort_by_key(|m| (m.bounds.left, m.bounds.top));
 }
 
 /// Every monitor, sorted by device name so two lists can be compared. Coordinates are physical

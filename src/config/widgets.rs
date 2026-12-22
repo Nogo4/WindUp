@@ -7,7 +7,7 @@ use serde::de::{self, Deserializer};
 
 use super::clock::{AnimationConfig, FontConfig};
 use super::validate::{length, non_negative, optional_non_negative, positive, positive_count};
-use super::{Length, Position};
+use super::{Length, Monitors, Position};
 use crate::render::{Color, Corners, Paint, Shadow};
 
 /// What a widget shows. Each kind has its own placeholders for `format`, and its own states.
@@ -286,6 +286,8 @@ pub struct WidgetConfig {
     pub max_rate: f32,
     /// Renames the words WindUp shows (`on`, `wifi`, `playing`...).
     pub labels: BTreeMap<String, String>,
+    /// The monitors it is on: the primary one unless told otherwise.
+    pub monitors: Monitors,
     pub position: Position,
     /// Moves the card from where `position` puts it, in DIPs: x to the right, y down. Lets
     /// several widgets share a corner.
@@ -342,6 +344,7 @@ impl Default for WidgetConfig {
             units: Units::default(),
             max_rate: 100.0,
             labels: BTreeMap::new(),
+            monitors: Monitors::primary(),
             position: Position::TopRight,
             offset: [0.0, 0.0],
             margin: 12.0,

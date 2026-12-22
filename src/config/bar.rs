@@ -4,7 +4,7 @@
 
 use serde::Deserialize;
 
-use super::MonitorRef;
+use super::Monitors;
 use super::clock::{AnimationConfig, FontConfig};
 use super::validate::{
     hex_color, non_negative, optional_font_weight, optional_hex_color, optional_non_negative,
@@ -24,8 +24,8 @@ pub enum ModuleKind {
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct BarConfig {
-    /// The monitors that get a bar (1 = leftmost, or a device name); empty: every monitor.
-    pub monitors: Vec<MonitorRef>,
+    /// The monitors that get a bar: every one unless told otherwise.
+    pub monitors: Monitors,
     pub edge: Edge,
     /// DIPs, a share of the room the margins leave, or `auto`: as wide as the modules.
     #[serde(deserialize_with = "width")]
@@ -82,7 +82,7 @@ pub struct BarConfig {
 impl Default for BarConfig {
     fn default() -> Self {
         Self {
-            monitors: Vec::new(),
+            monitors: Monitors::all(),
             edge: Edge::Bottom,
             width: Width::Span(Span::Percent(100.0)),
             min_width: None,
@@ -119,6 +119,11 @@ impl Default for BarConfig {
 }
 
 impl BarConfig {
+    /// Whether room is kept for the bar along the edge.
+    pub fn reserves(&self) -> bool {
+        self.reserve && self.autohide.mode == HideMode::Never
+    }
+
     /// The DIPs `reserve` keeps along the edge: the bar, the margin between it and the edge,
     /// and the margin on its other side.
     pub fn reserved(&self) -> f32 {

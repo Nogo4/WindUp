@@ -3,6 +3,7 @@
 use serde::Deserialize;
 use serde::de::{self, Deserializer};
 
+use super::Monitors;
 use super::validate::easing;
 use crate::render::Easing;
 
@@ -58,20 +59,11 @@ pub enum SwitchStyle {
 pub struct WorkspaceRule {
     #[serde(deserialize_with = "workspace_number")]
     pub workspace: u32,
-    #[serde(default)]
-    pub monitor: Option<MonitorRef>,
+    /// The monitors it is about.
+    #[serde(default = "Monitors::all")]
+    pub monitor: Monitors,
     #[serde(default)]
     pub persistent: bool,
-}
-
-/// A monitor in the config.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(untagged)]
-pub enum MonitorRef {
-    /// 1 is the leftmost monitor; counted again whenever monitors change.
-    Index(u32),
-    /// The device name, `\\.\DISPLAY2`.
-    Name(String),
 }
 
 pub fn workspace_number<'de, D: Deserializer<'de>>(d: D) -> Result<u32, D::Error> {
@@ -87,6 +79,7 @@ pub fn workspace_number<'de, D: Deserializer<'de>>(d: D) -> Result<u32, D::Error
 mod tests {
     use super::*;
     use crate::config::load::parse;
+    use crate::config::monitors::MonitorRef;
 
     #[test]
     fn reads_options_and_rules() {
@@ -103,12 +96,12 @@ mod tests {
             [
                 WorkspaceRule {
                     workspace: 3,
-                    monitor: Some(MonitorRef::Index(2)),
+                    monitor: MonitorRef::Index(2).into(),
                     persistent: true,
                 },
                 WorkspaceRule {
                     workspace: 4,
-                    monitor: Some(MonitorRef::Name(r"\\.\DISPLAY1".into())),
+                    monitor: MonitorRef::Name(r"\\.\DISPLAY1".into()).into(),
                     persistent: false,
                 },
             ]

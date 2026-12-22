@@ -12,7 +12,7 @@ use super::validate::{
     non_negative, optional_non_negative, optional_positive, positive, positive_count, sides,
 };
 use super::widgets::Units;
-use super::{Align, Position, Sides};
+use super::{Align, Monitors, Position, Sides};
 use crate::render::{Color, Corners, Fit, Paint, Shadow};
 
 /// How a box places its blocks.
@@ -238,6 +238,8 @@ block_config! {
     CardConfig {
         /// Names the card in the logs.
         name: String = String::new(),
+        /// The monitors it is on: the primary one unless told otherwise.
+        monitors: Monitors = Monitors::primary(),
         position: Position = Position::TopLeft,
         /// Moves the card from where `position` puts it: x to the right, y down.
         offset: [f32; 2] = [0.0, 0.0],

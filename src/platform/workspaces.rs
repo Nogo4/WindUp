@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
 use super::transition::{Motion, Plan, Slide};
-use crate::config::{MonitorRef, SwitchStyle, WorkspacesConfig};
+use crate::config::{SwitchStyle, WorkspacesConfig};
 use crate::model::{
     Effect, Event, Monitor, Rule, Target, WindowId, WindowInfo, WorkspaceInfo, Workspaces,
 };
@@ -315,28 +315,23 @@ impl WorkspaceManager {
     }
 
     fn set_monitors(&mut self, mut monitors: Vec<Monitor>) {
-        // Left to right, as the config counts them (events list them by name).
-        monitors.sort_by_key(|m| (m.bounds.left, m.bounds.top));
+        // As the config counts them (events list them by name).
+        display::sort_left_to_right(&mut monitors);
         let rules = self
             .config
             .rule
             .iter()
-            .filter_map(|rule| {
-                let monitor = match &rule.monitor {
-                    None => None,
-                    // A rule for a monitor that is not plugged in does not apply to the others.
-                    Some(MonitorRef::Index(i)) => Some(
-                        monitors
-                            .get((*i as usize).wrapping_sub(1))
-                            .map(|m| m.name.clone())?,
-                    ),
-                    Some(MonitorRef::Name(name)) => Some(name.clone()),
-                };
-                Some(Rule {
-                    workspace: rule.workspace,
-                    monitor,
-                    persistent: rule.persistent,
-                })
+            .flat_map(|rule| {
+                // One per monitor it is about: a rule for a monitor that is not plugged in does
+                // not apply to the others.
+                (1..)
+                    .zip(&monitors)
+                    .filter(|&(number, monitor)| rule.monitor.include(number, monitor))
+                    .map(|(_, monitor)| Rule {
+                        workspace: rule.workspace,
+                        monitor: Some(monitor.name.clone()),
+                        persistent: rule.persistent,
+                    })
             })
             .collect();
         let names = monitors.iter().map(|m| m.name.clone()).collect();

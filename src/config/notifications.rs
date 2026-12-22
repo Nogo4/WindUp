@@ -2,13 +2,15 @@ use serde::Deserialize;
 
 use super::clock::FontConfig;
 use super::validate::{hex_color, length, non_negative, positive_count};
-use super::{Length, Position};
+use super::{Length, Monitors, Position};
 use crate::render::{Color, Corners, Paint, Shadow};
 
 /// The `[notifications]` section.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct NotificationsConfig {
+    /// The monitors it is on: the primary one unless told otherwise.
+    pub monitors: Monitors,
     pub position: Position,
     #[serde(deserialize_with = "non_negative")]
     pub margin: f32,
@@ -45,6 +47,7 @@ pub struct NotificationsConfig {
 impl Default for NotificationsConfig {
     fn default() -> Self {
         Self {
+            monitors: Monitors::primary(),
             position: Position::TopRight,
             margin: 12.0,
             width: Length::Auto,

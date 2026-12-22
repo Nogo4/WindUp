@@ -7,6 +7,7 @@ mod clock;
 mod hide;
 mod layout;
 pub mod load;
+mod monitors;
 mod notifications;
 mod paint;
 mod paths;
@@ -30,6 +31,7 @@ pub use clock::{ClockConfig, FontConfig};
 pub use hide::HideConfig;
 pub use layout::{Edge, EdgeAlign, Length, Position, Sides, Span, Width};
 pub use load::load;
+pub use monitors::Monitors;
 pub use notifications::NotificationsConfig;
 pub use paths::default_path;
 pub use shortcuts::ShortcutsConfig;
@@ -38,7 +40,7 @@ pub use widgets::{
     Align, GaugeConfig, MONTHS, Piece, Sample, Style, Units, WEEKDAYS, WidgetConfig, WidgetKind,
     default_label, parse_format, parse_format_with,
 };
-pub use workspaces::{MonitorRef, SwitchStyle, WorkspacesConfig};
+pub use workspaces::{SwitchStyle, WorkspacesConfig};
 
 /// One field per component: a component exists only if its section is in the file.
 #[derive(Debug, Default, PartialEq, Deserialize)]

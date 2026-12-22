@@ -1,7 +1,7 @@
 use serde::Deserialize;
 
 use super::validate::{easing, font_weight, from_str, length, non_negative, positive};
-use super::{Length, Position, TimeFormat};
+use super::{Length, Monitors, Position, TimeFormat};
 use crate::render::{Color, Corners, Easing, Paint, Shadow};
 
 /// The `[clock]` section.
@@ -10,6 +10,8 @@ use crate::render::{Color, Corners, Easing, Paint, Shadow};
 pub struct ClockConfig {
     #[serde(deserialize_with = "from_str")]
     pub format: TimeFormat,
+    /// The monitors it is on: the primary one unless told otherwise.
+    pub monitors: Monitors,
     pub position: Position,
     #[serde(deserialize_with = "non_negative")]
     pub margin: f32,
@@ -37,6 +39,7 @@ impl Default for ClockConfig {
     fn default() -> Self {
         Self {
             format: TimeFormat::default(),
+            monitors: Monitors::primary(),
             position: Position::TopCenter,
             margin: 12.0,
             width: Length::Auto,
