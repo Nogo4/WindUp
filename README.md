@@ -12,6 +12,44 @@ WindUp draws its own interface on top of Windows: a bar, cards, widgets, a clock
 notifications. It can also hide the Windows taskbar, add workspaces to each monitor, and bind
 keyboard shortcuts to window actions. Nothing appears unless your config asks for it.
 
+## Examples
+
+Six complete configs to try, or to take pieces from. Click a picture to see it in full size, or a
+name to read its config. The [examples guide](examples/README.md) explains how to run them.
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <a href="examples/screenshots/paper.png"><img src="examples/screenshots/paper.png" alt="Paper: light and quiet, with a serif clock"></a><br>
+      <a href="examples/paper.toml"><b>Paper</b></a>
+    </td>
+    <td align="center" width="50%">
+      <a href="examples/screenshots/terminal.png"><img src="examples/screenshots/terminal.png" alt="Terminal: one status line in green phosphor, with a fixed-width font"></a><br>
+      <a href="examples/terminal.toml"><b>Terminal</b></a>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <a href="examples/screenshots/glass.png"><img src="examples/screenshots/glass.png" alt="Glass: a dock of large icons between tiles of smoked glass"></a><br>
+      <a href="examples/glass.toml"><b>Glass</b></a>
+    </td>
+    <td align="center" width="50%">
+      <a href="examples/screenshots/brutalist.png"><img src="examples/screenshots/brutalist.png" alt="Brutalist: flat colors, thick outlines and hard shadows"></a><br>
+      <a href="examples/brutalist.toml"><b>Brutalist</b></a>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <a href="examples/screenshots/botanic.png"><img src="examples/screenshots/botanic.png" alt="Botanic: greens, cream and terracotta, with leaf shapes"></a><br>
+      <a href="examples/botanic.toml"><b>Botanic</b></a>
+    </td>
+    <td align="center" width="50%">
+      <a href="examples/screenshots/hud.png"><img src="examples/screenshots/hud.png" alt="HUD: open arcs, with alert colors under load"></a><br>
+      <a href="examples/hud.toml"><b>HUD</b></a>
+    </td>
+  </tr>
+</table>
+
 ## Features
 
 - **Bar**: pinned applications, open windows and workspaces. It can float, fit its content,
