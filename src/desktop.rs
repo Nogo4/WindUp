@@ -70,11 +70,7 @@ impl Desktop {
                 if monitor.primary { ", primary" } else { "" }
             );
             let screen = Screen::of(&monitor);
-            if let Some(bar) = self
-                .bar
-                .as_ref()
-                .filter(|bar| bar.monitors.include(number, &monitor))
-            {
+            if let Some(bar) = self.bar.as_ref().and_then(|bar| bar.on(number, &monitor)) {
                 mount(
                     app,
                     Bar::component(bar.clone(), screen.bounds, &monitor),
@@ -120,9 +116,11 @@ impl Desktop {
     pub fn topics(&mut self, app: &App) -> HashSet<Topic> {
         let mut topics = app.topics();
         // Any monitor does: which topics a component needs does not depend on it.
-        if let (Some(monitor), Some(bar)) = (self.monitors.first(), &self.bar) {
-            let bar = Bar::component(bar.clone(), Screen::of(monitor).bounds, monitor);
-            topics.extend(bar.subscriptions());
+        if let Some(monitor) = self.monitors.first() {
+            for bar in self.bar.iter().flat_map(BarConfig::variants) {
+                let bar = Bar::component(bar.clone(), Screen::of(monitor).bounds, monitor);
+                topics.extend(bar.subscriptions());
+            }
         }
         let monitors = self.monitors.clone();
         let nowhere = |wanted: &Monitors| {
@@ -134,20 +132,20 @@ impl Desktop {
             topics.extend(component.subscriptions());
         }
         topics.insert(Topic::Displays);
-        if self.bar_is(BarConfig::reserves) {
+        if self.bars_any(BarConfig::reserves) {
             // Explorer restarting.
             topics.insert(Topic::Session);
         }
         topics
     }
 
-    /// Whether the bar goes away when a window covers it, and needs to know where they are.
+    /// Whether some bar goes away when a window covers it, and needs to know where they are.
     pub fn watches_windows(&self) -> bool {
-        self.bar_is(|bar| bar.autohide.mode == HideMode::Overlap)
+        self.bars_any(|bar| bar.autohide.mode == HideMode::Overlap)
     }
 
-    fn bar_is(&self, test: impl Fn(&BarConfig) -> bool) -> bool {
-        self.bar.as_ref().is_some_and(test)
+    fn bars_any(&self, test: impl Fn(&BarConfig) -> bool) -> bool {
+        self.bar.iter().flat_map(BarConfig::variants).any(test)
     }
 
     /// The components other than bars whose `monitors` are `wanted`. A mistake in one (a bad

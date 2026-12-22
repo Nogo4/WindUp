@@ -5,7 +5,8 @@ use serde::de::{Deserialize, DeserializeOwned};
 use toml::Spanned;
 use toml::de::{DeTable, DeValue, Deserializer, ValueDeserializer};
 
-use super::{Config, theme};
+use super::bar::BarOverride;
+use super::{BarConfig, Config, theme};
 
 /// The parsed config plus the problems found on the way, already worded for the log.
 #[derive(Debug)]
@@ -38,11 +39,12 @@ pub fn parse(text: &str) -> Loaded {
     };
     let mut problems = Vec::new();
     theme::expand(document.get_mut(), &mut problems);
+    let overrides = take_overrides(document.get_mut(), &mut problems);
     let mut errors: Vec<String> = problems
         .into_iter()
         .map(|(problem, span)| format!("{}: {problem}", place(text, span.start)))
         .collect();
-    let config = match Config::deserialize(Deserializer::from(document.clone())) {
+    let mut config = match Config::deserialize(Deserializer::from(document.clone())) {
         Ok(config) => config,
         Err(mut e) => {
             // Read from the document rather than the text, the error does not know the text.
@@ -51,7 +53,73 @@ pub fn parse(text: &str) -> Loaded {
             salvage(document.get_ref())
         }
     };
+    if let Some(bar) = &mut config.bar {
+        for entry in overrides {
+            match bar_override(entry) {
+                Ok(entry) => bar.overrides.push(entry),
+                // Left out: its monitors get the bar of `[bar]`.
+                Err(mut e) => {
+                    e.set_input(Some(text));
+                    let error = e.to_string();
+                    // A mistake in `[bar]` is found again in each of its overrides.
+                    if !errors.contains(&error) {
+                        errors.push(error);
+                    }
+                }
+            }
+        }
+    }
     Loaded { config, errors }
+}
+
+/// Takes the `[[bar.override]]` entries out of `[bar]`, each completed with the keys of `[bar]`
+/// it leaves out, so that it is read, and its mistakes reported, as `[bar]` is.
+fn take_overrides<'i>(
+    document: &mut DeTable<'i>,
+    problems: &mut Vec<theme::Problem>,
+) -> Vec<DeTable<'i>> {
+    let Some(bar) = document.get_mut("bar") else {
+        return Vec::new();
+    };
+    let DeValue::Table(bar) = bar.get_mut() else {
+        return Vec::new();
+    };
+    let Some(entries) = bar.remove("override") else {
+        return Vec::new();
+    };
+    let span = entries.span();
+    let DeValue::Array(entries) = entries.into_inner() else {
+        problems.push(("write `[[bar.override]]`, with two brackets".into(), span));
+        return Vec::new();
+    };
+    // The monitors of `[bar]` are not a default for those of an override.
+    let mut base = bar.clone();
+    base.remove("monitors");
+    let mut tables = Vec::new();
+    for entry in entries {
+        let span = entry.span();
+        match entry.into_inner() {
+            DeValue::Table(table) if !table.contains_key("monitors") => problems.push((
+                "`[[bar.override]]` needs `monitors`, e.g. \"others\"".into(),
+                span,
+            )),
+            DeValue::Table(mut table) => {
+                theme::merge(&mut table, base.clone());
+                tables.push(table);
+            }
+            _ => problems.push(("`[[bar.override]]` must be a table".into(), span)),
+        }
+    }
+    tables
+}
+
+fn bar_override(table: DeTable) -> Result<BarOverride, toml::de::Error> {
+    let bar = BarConfig::deserialize(Deserializer::from(Spanned::new(0..0, table)))?;
+    Ok(BarOverride {
+        // They say which bar a monitor gets, not whether it gets one: `on` reads them here.
+        monitors: bar.monitors.clone(),
+        bar,
+    })
 }
 
 /// The same words as the errors of the TOML parser.

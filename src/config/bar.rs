@@ -11,6 +11,7 @@ use super::validate::{
     optional_positive, optional_span, positive, sides, width,
 };
 use super::{Edge, EdgeAlign, Sides, Span, Width};
+use crate::model::Monitor;
 use crate::render::{Color, Corners, Easing, Paint, Shadow};
 
 /// What can be placed in the bar's `left`, `center` and `right` lists.
@@ -26,6 +27,9 @@ pub enum ModuleKind {
 pub struct BarConfig {
     /// The monitors that get a bar: every one unless told otherwise.
     pub monitors: Monitors,
+    /// `[[bar.override]]`, read apart by `load`: each needs the keys of `[bar]`.
+    #[serde(skip)]
+    pub overrides: Vec<BarOverride>,
     pub edge: Edge,
     /// DIPs, a share of the room the margins leave, or `auto`: as wide as the modules.
     #[serde(deserialize_with = "width")]
@@ -83,6 +87,7 @@ impl Default for BarConfig {
     fn default() -> Self {
         Self {
             monitors: Monitors::all(),
+            overrides: Vec::new(),
             edge: Edge::Bottom,
             width: Width::Span(Span::Percent(100.0)),
             min_width: None,
@@ -118,7 +123,33 @@ impl Default for BarConfig {
     }
 }
 
+/// `[[bar.override]]`: another bar for some monitors.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BarOverride {
+    pub monitors: Monitors,
+    /// Complete: `[bar]` with the keys of the override in place of its own.
+    pub bar: BarConfig,
+}
+
 impl BarConfig {
+    /// The bar of `monitor`, the `number`th from the left, if it gets one. The last override
+    /// about a monitor wins.
+    pub fn on(&self, number: usize, monitor: &Monitor) -> Option<&BarConfig> {
+        if !self.monitors.include(number, monitor) {
+            return None;
+        }
+        let last = self
+            .overrides
+            .iter()
+            .rfind(|o| o.monitors.include(number, monitor));
+        Some(last.map_or(self, |o| &o.bar))
+    }
+
+    /// The bar of `[bar]` and those of its overrides, whether a monitor has them or not.
+    pub fn variants(&self) -> impl Iterator<Item = &BarConfig> {
+        std::iter::once(self).chain(self.overrides.iter().map(|o| &o.bar))
+    }
+
     /// Whether room is kept for the bar along the edge.
     pub fn reserves(&self) -> bool {
         self.reserve && self.autohide.mode == HideMode::Never
@@ -505,6 +536,97 @@ mod tests {
     #[test]
     fn empty_section_uses_defaults() {
         assert_eq!(bar("[bar]"), BarConfig::default());
+    }
+
+    fn monitor(primary: bool) -> Monitor {
+        let bounds = crate::model::PixelRect {
+            left: 0,
+            top: 0,
+            right: 1920,
+            bottom: 1080,
+        };
+        Monitor {
+            name: String::new(),
+            bounds,
+            work_area: bounds,
+            dpi: 96,
+            primary,
+        }
+    }
+
+    #[test]
+    fn an_override_changes_the_bar_of_its_monitors() {
+        let b = bar(r##"
+            [vars]
+            thin = 28
+
+            [styles.quiet]
+            radius = 3
+            background = "#000000"
+
+            [bar]
+            height = 46
+            radius = 23
+            spacing = 14
+            left = ["workspaces"]
+
+            [bar.tasks]
+            icon_size = 22
+            gap = 1
+
+            [[bar.override]]
+            monitors = "others"
+            use = "quiet"
+            height = "$thin"
+            left = []
+
+            [bar.override.tasks]
+            windows = "all"
+            gap = 9
+
+            [[bar.override]]
+            monitors = 3
+            edge = "top"
+            "##);
+        assert_eq!(b.on(1, &monitor(true)), Some(&b));
+        let second = b.on(2, &monitor(false)).unwrap();
+        assert_eq!((second.height, second.spacing), (28.0, 14.0));
+        assert_eq!(second.radius, 3.0.into());
+        assert_eq!(second.background, Color::rgba(0, 0, 0, 1.0));
+        assert!(second.left.is_empty());
+        // Inside the sub-tables too.
+        assert_eq!((second.tasks.icon_size, second.tasks.gap), (22.0, 9.0));
+        assert_eq!(second.tasks.windows, TaskWindows::All);
+        // The last one wins, and starts from `[bar]` rather than from the one before.
+        let third = b.on(3, &monitor(false)).unwrap();
+        assert_eq!((third.edge, third.height), (Edge::Top, 46.0));
+    }
+
+    #[test]
+    fn an_override_does_not_add_a_bar() {
+        let b = bar(
+            "[bar]\nmonitors = \"primary\"\n[[bar.override]]\nmonitors = \"all\"\nheight = 30\n",
+        );
+        assert_eq!(b.on(1, &monitor(true)).unwrap().height, 30.0);
+        assert_eq!(b.on(2, &monitor(false)), None);
+    }
+
+    #[test]
+    fn mistakes_in_an_override_are_reported_once_and_spare_the_bar() {
+        let read = |text: &str| {
+            let loaded = parse(text);
+            (loaded.config.bar.unwrap(), loaded.errors)
+        };
+        let (b, errors) = read("[bar]\nheight = 30\n[[bar.override]]\nmonitors = 2\nheigth = 20\n");
+        assert_eq!((b.height, b.overrides.len()), (30.0, 0));
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        assert!(errors[0].contains("line 5") && errors[0].contains("heigth"));
+        let (b, errors) = read("[bar]\nheight = 30\n[[bar.override]]\nheight = 20\n");
+        assert_eq!(b.height, 30.0);
+        assert!(errors[0].contains("line 3") && errors[0].contains("needs `monitors`"));
+        // The mistake is in `[bar]`: the override has it too.
+        let (_, errors) = read("[bar]\nheight = -1\n[[bar.override]]\nmonitors = 2\n");
+        assert_eq!(errors.len(), 1, "{errors:?}");
     }
 
     #[test]

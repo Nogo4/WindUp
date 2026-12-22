@@ -164,7 +164,7 @@ impl<'i> Theme<'_, 'i> {
 
 /// Adds to `table` the keys of `style` it does not have, inside sub-tables too: a style can set
 /// the font family and the table its size.
-fn merge<'i>(table: &mut DeTable<'i>, style: DeTable<'i>) {
+pub fn merge<'i>(table: &mut DeTable<'i>, style: DeTable<'i>) {
     for (key, value) in style {
         let Some(own) = table.get_mut(key.get_ref().as_ref()) else {
             table.insert(key, value);
