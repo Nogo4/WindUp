@@ -1,0 +1,238 @@
+# Terminal: one status line in green phosphor, like a terminal multiplexer
+#
+# Everything sits in the strip the bar keeps, so nothing covers a maximized window.
+# To change the mood, start with [vars]. To try it, see the README of this folder.
+
+[vars]
+black = "#060b08"
+green = "#5dff94"
+dim = "#3fae69"
+line = "#1f5a37"
+amber = "#ffc14d"
+red = "#ff6b66"
+mono = { family = "Cascadia Mono", size = 14, weight = 400 }
+
+[styles.item]
+height = 34
+padding = { left = 10, right = 10 }
+gap = 8
+
+[bar]
+edge = "top"
+height = 34
+padding = { left = 6, right = 6 }
+spacing = 10
+reserve = true
+background = "$black"
+border_width = 1
+border_color = "$line"
+foreground = "$green"
+font = "$mono"
+left = ["workspaces", "tasks"]
+center = []
+animation = { duration = 0 }
+
+[bar.workspaces]
+button_width = 30
+button_radius = 0
+gap = 0
+active = "$green/32"
+shown = "$green/14"
+hover = "$green/20"
+urgent = "$red/60"
+
+[bar.tasks]
+stack_click = "list"
+icon_size = 20
+button_padding = 6
+button_radius = 0
+gap = 2
+indicator = "line"
+indicator_color = "$amber"
+active = "$green/24"
+hover = "$green/14"
+attention = "$red/60"
+slide = 0
+
+[bar.menu]
+background = "$black"
+border_color = "$dim"
+radius = 0
+item_radius = 0
+hover = "$green/24"
+separator = "$line"
+
+[bar.tooltip]
+background = "$black"
+border_color = "$dim"
+radius = 0
+
+# The other monitors: only their own windows, without the pinned applications.
+[[bar.override]]
+monitors = "others"
+
+[bar.override.tasks]
+pinned = false
+
+[notifications]
+position = "bottom-right"
+margin = 20
+width = 400
+radius = 0
+background = "$black"
+foreground = "$amber"
+border = "$amber"
+font = { family = "Cascadia Mono", size = 14, weight = 700 }
+
+# The right end of the line: these cards are drawn on the bar itself.
+[[cards]]
+name = "status"
+position = "top-right"
+margin = 0
+offset = [-226, 0]
+height = 34
+foreground = "$green"
+font = "$mono"
+children = [
+    { use = "item", foreground = "$dim", when = [{ is = "media.idle", visible = false }], children = [
+        { text = "{media.artist} - {media.title}", text_align = "right" },
+    ] },
+    { use = "item", on_click = "taskmgr", when = [{ is = "hover", background = "$green/14" }], children = [
+        { text = "cpu", foreground = "$dim" },
+        { text = "{cpu.usage}%", text_align = "right", when = [{ value = "cpu", from = 70, foreground = "$amber" }, { value = "cpu", from = 90, foreground = "$red" }] },
+    ] },
+    { use = "item", on_click = "taskmgr", when = [{ is = "hover", background = "$green/14" }], children = [
+        { text = "mem", foreground = "$dim" },
+        { text = "{memory.percent}%", text_align = "right", when = [{ value = "memory", from = 70, foreground = "$amber" }, { value = "memory", from = 90, foreground = "$red" }] },
+    ] },
+    { use = "item", on_click = "ms-settings:network", when = [{ is = "hover", background = "$green/14" }], children = [
+        { text = "net", foreground = "$dim" },
+        { text = "{network.down}", text_align = "right", when = [{ is = "connection.disconnected", text = "offline", foreground = "$red" }] },
+    ] },
+    { use = "item", on_click = "ms-settings:sound", when = [{ is = "hover", background = "$green/14" }], children = [
+        { text = "vol", foreground = "$dim" },
+        { text = "{volume.level}%", text_align = "right", when = [{ is = "volume.muted", text = "off", foreground = "$amber" }] },
+    ] },
+]
+
+[[cards]]
+name = "clock"
+monitors = "all"
+position = "top-right"
+margin = 0
+width = 226
+height = 34
+padding = { left = 10, right = 12 }
+gap = 10
+justify = "end"
+font = "$mono"
+children = [
+    { text = "{time.year}-{time.month}-{time.day}", foreground = "$dim" },
+    { text = "{time.hour}:{time.minute}:{time.second}", foreground = "$black", background = "$green", padding = { left = 8, right = 8, top = 2, bottom = 2 }, font = { weight = 700 } },
+]
+
+# ---------------------------------------------------------------- Behavior
+
+[hide]
+taskbar = true
+
+[workspaces]
+back_and_forth = true
+
+# Workspaces 1 to 4 are always in the bar, even empty.
+[[workspaces.rule]]
+workspace = 1
+persistent = true
+
+[[workspaces.rule]]
+workspace = 2
+persistent = true
+
+[[workspaces.rule]]
+workspace = 3
+persistent = true
+
+[[workspaces.rule]]
+workspace = 4
+persistent = true
+
+# ---------------------------------------------------------------- Shortcuts
+# They replace what Windows does with the same keys. Remove those you do not want.
+
+# Win+number shows a workspace, Win+Shift+number sends the window there.
+[[binds]]
+keys = "Win+1"
+action = "workspace"
+workspace = 1
+
+[[binds]]
+keys = "Win+Shift+1"
+action = "move-to-workspace"
+workspace = 1
+
+[[binds]]
+keys = "Win+2"
+action = "workspace"
+workspace = 2
+
+[[binds]]
+keys = "Win+Shift+2"
+action = "move-to-workspace"
+workspace = 2
+
+[[binds]]
+keys = "Win+3"
+action = "workspace"
+workspace = 3
+
+[[binds]]
+keys = "Win+Shift+3"
+action = "move-to-workspace"
+workspace = 3
+
+[[binds]]
+keys = "Win+4"
+action = "workspace"
+workspace = 4
+
+[[binds]]
+keys = "Win+Shift+4"
+action = "move-to-workspace"
+workspace = 4
+
+# Win+Alt+arrows places the window: left half, right half, whole screen, centered.
+[[binds]]
+keys = "Win+Alt+Left"
+action = "place"
+x = "0%"
+y = "0%"
+width = "50%"
+height = "100%"
+
+[[binds]]
+keys = "Win+Alt+Right"
+action = "place"
+x = "50%"
+y = "0%"
+width = "50%"
+height = "100%"
+
+[[binds]]
+keys = "Win+Alt+Up"
+action = "place"
+x = "0%"
+y = "0%"
+width = "100%"
+height = "100%"
+
+[[binds]]
+keys = "Win+Alt+Down"
+action = "place"
+x = "15%"
+y = "10%"
+width = "70%"
+height = "80%"
+
+[[binds]]
+keys = "Win+Alt+B"
+action = "toggle-bar"

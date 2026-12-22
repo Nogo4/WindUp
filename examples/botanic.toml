@@ -1,0 +1,277 @@
+# Botanic: deep greens, cream and terracotta, with shapes cut like leaves
+#
+# Everything sits in the strip the bar keeps, so nothing covers a maximized window.
+# To change the mood, start with [vars]. To try it, see the README of this folder.
+
+[vars]
+moss = "#1f3328"
+fern = "#2f4d3a"
+cream = "#f3ead7"
+soft = "#c3cdb2"
+clay = "#e08a5b"
+sun = "#f0c46c"
+ground = { gradient = ["$moss", "$fern"], angle = 140 }
+leaf = { gradient = ["#6fa56a", "#c5d982"], angle = 0 }
+bloom = { gradient = ["$clay", "$sun"], angle = 0 }
+serif = "Georgia"
+petal = { top_left = 14, bottom_right = 14, top_right = 3, bottom_left = 3 }
+
+[styles.leaf]
+background = "$ground"
+border = "$soft/30"
+radius = { top_left = 26, top_right = 6, bottom_left = 6, bottom_right = 26 }
+shadow = { color = "#0a140e66", blur = 12, y = 3 }
+foreground = "$cream"
+font = { family = "$serif", size = 15, weight = 400 }
+
+[styles.item]
+height = 40
+gap = 9
+padding = { left = 10, right = 10 }
+radius = "$petal"
+
+# A gauge that grows upwards.
+[styles.stem]
+vertical = true
+width = 9
+height = 30
+radius = { top_left = 8, top_right = 2, bottom_left = 2, bottom_right = 8 }
+track = "$cream/16"
+fill = "$leaf"
+
+[bar]
+edge = "top"
+height = 54
+width = "auto"
+margin = { top = 12, bottom = 10 }
+padding = 7
+spacing = 12
+radius = { top_left = 26, top_right = 6, bottom_left = 6, bottom_right = 26 }
+reserve = true
+background = "$ground"
+border_width = 1
+border_color = "$soft/30"
+shadow = { color = "#0a140e66", blur = 12, y = 3 }
+foreground = "$cream"
+font = { family = "$serif", size = 15, weight = 400 }
+center = ["workspaces", "tasks"]
+
+[bar.workspaces]
+labels = ["i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix"]
+button_width = 34
+button_radius = "$petal"
+active = "#b5613a"
+shown = "$clay/35"
+hover = "$cream/14"
+urgent = "$sun/60"
+
+[bar.tasks]
+stack_click = "list"
+icon_size = 26
+button_padding = 7
+button_radius = "$petal"
+indicator = "dot"
+indicator_color = "$sun"
+active = "$cream/20"
+hover = "$cream/12"
+attention = "$clay/60"
+
+[bar.menu]
+background = "$moss"
+border_color = "$soft/30"
+radius = 14
+item_radius = 8
+hover = "$clay/50"
+
+[bar.tooltip]
+background = "$moss"
+border_color = "$soft/30"
+radius = 12
+
+# The other monitors: only their own windows, without the pinned applications.
+[[bar.override]]
+monitors = "others"
+
+[bar.override.tasks]
+pinned = false
+
+[notifications]
+use = "leaf"
+position = "bottom-right"
+margin = 20
+width = 360
+padding = 18
+
+[[cards]]
+use = "leaf"
+name = "clock"
+monitors = "all"
+position = "top-left"
+margin = 12
+height = 54
+padding = { left = 22, right = 24 }
+gap = 16
+children = [
+    { text = "{time.hour}:{time.minute}", font = { size = 28 } },
+    { layout = "column", align = "start", gap = 1, children = [
+        { text = "Good evening", foreground = "$sun", font = { size = 14 }, when = [
+            { value = "time.hour", from = 5, below = 12, text = "Good morning" },
+            { value = "time.hour", from = 12, below = 18, text = "Good afternoon" },
+        ] },
+        { text = "{time.weekday}, {time.month_name} {time.day}", foreground = "$soft", font = { size = 13 } },
+    ] },
+]
+
+# A stem per reading. It blooms when the reading gets high.
+[[cards]]
+use = "leaf"
+name = "garden"
+position = "top-right"
+margin = 12
+height = 54
+padding = 7
+gap = 2
+children = [
+    { use = "item", on_click = "taskmgr", when = [{ is = "hover", background = "$cream/12" }], children = [
+        { use = "stem", gauge = "cpu", when = [{ value = "cpu", from = 85, fill = "$bloom" }] },
+        { text = "cpu", foreground = "$soft" },
+        { text = "{cpu.usage}%", text_align = "right" },
+    ] },
+    { use = "item", on_click = "taskmgr", when = [{ is = "hover", background = "$cream/12" }], children = [
+        { use = "stem", gauge = "memory", when = [{ value = "memory", from = 85, fill = "$bloom" }] },
+        { text = "ram", foreground = "$soft" },
+        { text = "{memory.percent}%", text_align = "right" },
+    ] },
+    { use = "item", on_click = "ms-settings:sound", when = [{ is = "hover", background = "$cream/12" }], children = [
+        { use = "stem", gauge = "volume", fill = "$bloom", when = [{ is = "volume.muted", fill = "$soft/50" }] },
+        { text = "vol", foreground = "$soft" },
+        { text = "{volume.level}%", text_align = "right", when = [{ is = "volume.muted", text = "off", foreground = "$soft" }] },
+    ] },
+]
+
+# The current track, gone when nothing plays.
+[[cards]]
+use = "leaf"
+name = "music"
+position = "top-left"
+margin = 12
+# Right after the clock.
+offset = [303, 0]
+width = 220
+height = 54
+padding = { left = 7, top = 7, bottom = 7, right = 16 }
+gap = 12
+when = [{ is = "media.idle", visible = false }]
+children = [
+    { image = "media.cover", width = 40, height = 40, radius = { top_left = 20, top_right = 4, bottom_left = 4, bottom_right = 20 }, background = "$clay" },
+    { layout = "column", align = "start", gap = 1, width = "fill", children = [
+        { text = "{media.title}", width = "fill", font = { size = 14 } },
+        { text = "{media.artist}", width = "fill", foreground = "$soft", font = { size = 12 } },
+    ] },
+]
+
+# ---------------------------------------------------------------- Behavior
+
+[hide]
+taskbar = true
+
+[workspaces]
+back_and_forth = true
+
+# Workspaces 1 to 4 are always in the bar, even empty.
+[[workspaces.rule]]
+workspace = 1
+persistent = true
+
+[[workspaces.rule]]
+workspace = 2
+persistent = true
+
+[[workspaces.rule]]
+workspace = 3
+persistent = true
+
+[[workspaces.rule]]
+workspace = 4
+persistent = true
+
+# ---------------------------------------------------------------- Shortcuts
+# They replace what Windows does with the same keys. Remove those you do not want.
+
+# Win+number shows a workspace, Win+Shift+number sends the window there.
+[[binds]]
+keys = "Win+1"
+action = "workspace"
+workspace = 1
+
+[[binds]]
+keys = "Win+Shift+1"
+action = "move-to-workspace"
+workspace = 1
+
+[[binds]]
+keys = "Win+2"
+action = "workspace"
+workspace = 2
+
+[[binds]]
+keys = "Win+Shift+2"
+action = "move-to-workspace"
+workspace = 2
+
+[[binds]]
+keys = "Win+3"
+action = "workspace"
+workspace = 3
+
+[[binds]]
+keys = "Win+Shift+3"
+action = "move-to-workspace"
+workspace = 3
+
+[[binds]]
+keys = "Win+4"
+action = "workspace"
+workspace = 4
+
+[[binds]]
+keys = "Win+Shift+4"
+action = "move-to-workspace"
+workspace = 4
+
+# Win+Alt+arrows places the window: left half, right half, whole screen, centered.
+[[binds]]
+keys = "Win+Alt+Left"
+action = "place"
+x = "0%"
+y = "0%"
+width = "50%"
+height = "100%"
+
+[[binds]]
+keys = "Win+Alt+Right"
+action = "place"
+x = "50%"
+y = "0%"
+width = "50%"
+height = "100%"
+
+[[binds]]
+keys = "Win+Alt+Up"
+action = "place"
+x = "0%"
+y = "0%"
+width = "100%"
+height = "100%"
+
+[[binds]]
+keys = "Win+Alt+Down"
+action = "place"
+x = "15%"
+y = "10%"
+width = "70%"
+height = "80%"
+
+[[binds]]
+keys = "Win+Alt+B"
+action = "toggle-bar"

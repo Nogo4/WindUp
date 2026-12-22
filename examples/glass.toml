@@ -1,0 +1,267 @@
+# Glass: a dock of large icons between two smoked glass tiles
+#
+# Everything sits in the strip the bar keeps, so nothing covers a maximized window.
+# To change the mood, start with [vars]. To try it, see the README of this folder.
+
+[vars]
+white = "#ffffff"
+soft = "#ffffffc9"
+smoke = "#2b2358"
+rim = { gradient = ["$white/60", "$white/12", "$white/30"], angle = 145 }
+pane = { gradient = ["$smoke/62", "$smoke/74"], angle = 160 }
+mint = { gradient = ["#7df5d0", "#3fc9ff"], angle = 45 }
+peach = { gradient = ["#ffd66e", "#ff7e9d"], angle = 45 }
+lilac = { gradient = ["#e6b8ff", "#a9a2ff"], angle = 90 }
+font = "Segoe UI Variable Display"
+icons = { family = "Segoe Fluent Icons", size = 16, weight = 400 }
+
+[styles.tile]
+background = "$pane"
+border = "$rim"
+radius = 24
+shadow = { color = "#1a104038", blur = 14, y = 4 }
+foreground = "$white"
+font = { family = "$font", size = 15, weight = 600 }
+
+[styles.item]
+height = 52
+gap = 10
+padding = { left = 10, right = 12 }
+radius = 16
+
+[styles.ring]
+width = 38
+height = 38
+thickness = 5
+track = "#ffffff2e"
+
+[bar]
+edge = "bottom"
+height = 68
+width = "auto"
+margin = { top = 10, bottom = 12 }
+padding = 8
+spacing = 12
+radius = 24
+reserve = true
+background = "$pane"
+border_width = 1
+border_color = "$rim"
+shadow = { color = "#1a104038", blur = 14, y = 4 }
+foreground = "$white"
+font = { family = "$font", size = 15, weight = 600 }
+center = ["workspaces", "tasks"]
+animation = { duration = 400 }
+
+[bar.workspaces]
+button_width = 32
+button_radius = 14
+active = "$white/28"
+shown = "$white/14"
+hover = "$white/18"
+urgent = "#ff7e9db0"
+
+[bar.tasks]
+stack_click = "list"
+icon_size = 38
+button_padding = 7
+button_radius = 16
+gap = 4
+indicator = "dot"
+active = "$white/24"
+hover = "$white/16"
+pressed = "$white/10"
+
+[bar.menu]
+background = "#3d3474fa"
+border_color = "$rim"
+radius = 16
+item_radius = 10
+hover = "$white/18"
+
+[bar.tooltip]
+background = "#3d3474fa"
+border_color = "$rim"
+radius = 14
+
+# The other monitors: only their own windows, without the pinned applications.
+[[bar.override]]
+monitors = "others"
+
+[bar.override.tasks]
+pinned = false
+
+[notifications]
+use = "tile"
+position = "top-right"
+margin = 20
+width = 370
+padding = 18
+background = "#3d3474f0"
+
+[[cards]]
+use = "tile"
+name = "clock"
+monitors = "all"
+position = "bottom-left"
+margin = 12
+height = 68
+padding = { left = 22, right = 24 }
+gap = 16
+children = [
+    { text = "{time.hour}:{time.minute}", font = { size = 34 } },
+    { layout = "column", align = "start", children = [
+        { text = "{time.weekday}", font = { size = 15 } },
+        { text = "{time.day} {time.month_name}", foreground = "$soft", font = { size = 13, weight = 400 } },
+    ] },
+]
+
+[[cards]]
+use = "tile"
+name = "status"
+position = "bottom-right"
+margin = 12
+height = 68
+padding = 8
+gap = 2
+children = [
+    { use = "item", on_click = "taskmgr", when = [{ is = "hover", background = "$white/14" }], children = [
+        { layout = "stack", children = [{ use = "ring", ring = "cpu", fill = "$peach" }, { text = "\uE9D9", font = "$icons" }] },
+        { text = "{cpu.usage}%", text_align = "right" },
+    ] },
+    { use = "item", on_click = "taskmgr", when = [{ is = "hover", background = "$white/14" }], children = [
+        { layout = "stack", children = [{ use = "ring", ring = "memory", fill = "$mint" }, { text = "\uE964", font = "$icons" }] },
+        { text = "{memory.percent}%", text_align = "right" },
+    ] },
+    { use = "item", on_click = "ms-settings:sound", when = [{ is = "hover", background = "$white/14" }], children = [
+        { text = "\uE767", font = { family = "Segoe Fluent Icons", size = 20, weight = 400 }, when = [{ is = "volume.muted", text = "\uE74F" }] },
+        { gauge = "volume", width = 74, height = 8, radius = 4, track = "#ffffff2e", fill = "$lilac", when = [{ is = "volume.muted", fill = "$white/40" }] },
+    ] },
+]
+
+# The current track, gone when nothing plays.
+[[cards]]
+use = "tile"
+name = "music"
+position = "bottom-left"
+margin = 12
+# Right after the clock.
+offset = [235, 0]
+width = 230
+height = 68
+padding = 10
+gap = 12
+when = [{ is = "media.idle", visible = false }]
+children = [
+    { image = "media.cover", width = 48, height = 48, radius = 14, background = "$lilac" },
+    { layout = "column", align = "start", gap = 2, width = "fill", children = [
+        { text = "{media.title}", width = "fill", font = { size = 15 } },
+        { text = "{media.artist}", width = "fill", foreground = "$soft", font = { size = 13, weight = 400 } },
+    ] },
+]
+
+# ---------------------------------------------------------------- Behavior
+
+[hide]
+taskbar = true
+
+[workspaces]
+back_and_forth = true
+
+# Workspaces 1 to 4 are always in the bar, even empty.
+[[workspaces.rule]]
+workspace = 1
+persistent = true
+
+[[workspaces.rule]]
+workspace = 2
+persistent = true
+
+[[workspaces.rule]]
+workspace = 3
+persistent = true
+
+[[workspaces.rule]]
+workspace = 4
+persistent = true
+
+# ---------------------------------------------------------------- Shortcuts
+# They replace what Windows does with the same keys. Remove those you do not want.
+
+# Win+number shows a workspace, Win+Shift+number sends the window there.
+[[binds]]
+keys = "Win+1"
+action = "workspace"
+workspace = 1
+
+[[binds]]
+keys = "Win+Shift+1"
+action = "move-to-workspace"
+workspace = 1
+
+[[binds]]
+keys = "Win+2"
+action = "workspace"
+workspace = 2
+
+[[binds]]
+keys = "Win+Shift+2"
+action = "move-to-workspace"
+workspace = 2
+
+[[binds]]
+keys = "Win+3"
+action = "workspace"
+workspace = 3
+
+[[binds]]
+keys = "Win+Shift+3"
+action = "move-to-workspace"
+workspace = 3
+
+[[binds]]
+keys = "Win+4"
+action = "workspace"
+workspace = 4
+
+[[binds]]
+keys = "Win+Shift+4"
+action = "move-to-workspace"
+workspace = 4
+
+# Win+Alt+arrows places the window: left half, right half, whole screen, centered.
+[[binds]]
+keys = "Win+Alt+Left"
+action = "place"
+x = "0%"
+y = "0%"
+width = "50%"
+height = "100%"
+
+[[binds]]
+keys = "Win+Alt+Right"
+action = "place"
+x = "50%"
+y = "0%"
+width = "50%"
+height = "100%"
+
+[[binds]]
+keys = "Win+Alt+Up"
+action = "place"
+x = "0%"
+y = "0%"
+width = "100%"
+height = "100%"
+
+[[binds]]
+keys = "Win+Alt+Down"
+action = "place"
+x = "15%"
+y = "10%"
+width = "70%"
+height = "80%"
+
+[[binds]]
+keys = "Win+Alt+B"
+action = "toggle-bar"

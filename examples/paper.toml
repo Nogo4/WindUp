@@ -1,0 +1,254 @@
+# Paper: light and quiet, with a serif clock
+#
+# Everything sits in the strip the bar keeps, so nothing covers a maximized window.
+# To change the mood, start with [vars]. To try it, see the README of this folder.
+
+[vars]
+paper = "#fbf7f0"
+ink = "#2c2823"
+soft = "#6b6257"
+line = "#2c282326"
+rust = "#a84a24"
+serif = "Sitka Text"
+icons = { family = "Segoe Fluent Icons", size = 16, weight = 400 }
+
+[styles.sheet]
+background = "$paper"
+border = "$line"
+radius = 14
+shadow = { color = "#4a382030", blur = 12, y = 3 }
+foreground = "$ink"
+font = { family = "$serif", size = 15, weight = 400 }
+
+# A reading that can be clicked.
+[styles.item]
+gap = 8
+height = 36
+padding = { left = 10, right = 10 }
+radius = 9
+
+[bar]
+edge = "bottom"
+height = 52
+width = "auto"
+margin = { top = 10, bottom = 12 }
+padding = 6
+spacing = 12
+radius = 14
+reserve = true
+background = "$paper"
+border_width = 1
+border_color = "$line"
+shadow = { color = "#4a382030", blur = 12, y = 3 }
+foreground = "$ink"
+font = { family = "$serif", size = 15, weight = 400 }
+center = ["workspaces", "tasks"]
+
+[bar.workspaces]
+button_width = 30
+button_radius = 9
+active = "$rust/22"
+shown = "#2c282312"
+hover = "#2c28230d"
+urgent = "$rust/60"
+
+[bar.tasks]
+stack_click = "list"
+icon_size = 26
+button_padding = 7
+button_radius = 9
+indicator = "dot"
+indicator_color = "$rust"
+active = "#2c28231a"
+hover = "#2c28230d"
+pressed = "#2c282326"
+attention = "$rust/35"
+
+[bar.menu]
+background = "$paper"
+border_color = "$line"
+hover = "#2c282312"
+separator = "$line"
+shadow = "#4a382040"
+
+[bar.tooltip]
+background = "$paper"
+border_color = "$line"
+
+# The other monitors: only their own windows, without the pinned applications.
+[[bar.override]]
+monitors = "others"
+
+[bar.override.tasks]
+pinned = false
+
+[notifications]
+use = "sheet"
+position = "top-right"
+margin = 20
+padding = 16
+
+[[cards]]
+use = "sheet"
+name = "clock"
+monitors = "all"
+position = "bottom-left"
+margin = 12
+height = 52
+padding = { left = 18, right = 18 }
+gap = 14
+children = [
+    { text = "{time.hour}:{time.minute}", font = { size = 26 } },
+    { width = 1, height = 24, background = "$line" },
+    { text = "{time.weekday} {time.day} {time.month_name}", foreground = "$soft" },
+]
+
+[[cards]]
+use = "sheet"
+name = "status"
+position = "bottom-right"
+margin = 12
+height = 52
+padding = 7
+gap = 2
+children = [
+    { use = "item", on_click = "taskmgr", when = [{ is = "hover", background = "#2c28230d" }], children = [
+        { text = "cpu", foreground = "$soft" },
+        { text = "{cpu.usage}%", text_align = "right", when = [{ value = "cpu", from = 90, foreground = "$rust" }] },
+    ] },
+    { use = "item", on_click = "taskmgr", when = [{ is = "hover", background = "#2c28230d" }], children = [
+        { text = "ram", foreground = "$soft" },
+        { text = "{memory.percent}%", text_align = "right", when = [{ value = "memory", from = 90, foreground = "$rust" }] },
+    ] },
+    { use = "item", on_click = "ms-settings:sound", when = [{ is = "hover", background = "#2c28230d" }], children = [
+        { text = "\uE767", font = "$icons", when = [{ is = "volume.muted", text = "\uE74F", foreground = "$rust" }] },
+        { text = "{volume.level}%", text_align = "right" },
+    ] },
+]
+
+# The current track, gone when nothing plays.
+[[cards]]
+use = "sheet"
+name = "music"
+position = "bottom-left"
+margin = 12
+# Right after the clock.
+offset = [332, 0]
+width = 250
+height = 52
+padding = 7
+gap = 12
+when = [{ is = "media.idle", visible = false }]
+children = [
+    { image = "media.cover", width = 38, height = 38, radius = 8, background = "$line" },
+    { layout = "column", align = "start", gap = 1, width = "fill", children = [
+        { text = "{media.title}", width = "fill", font = { size = 14, weight = 600 } },
+        { text = "{media.artist}", width = "fill", foreground = "$soft", font = { size = 12 } },
+    ] },
+]
+
+# ---------------------------------------------------------------- Behavior
+
+[hide]
+taskbar = true
+
+[workspaces]
+back_and_forth = true
+
+# Workspaces 1 to 4 are always in the bar, even empty.
+[[workspaces.rule]]
+workspace = 1
+persistent = true
+
+[[workspaces.rule]]
+workspace = 2
+persistent = true
+
+[[workspaces.rule]]
+workspace = 3
+persistent = true
+
+[[workspaces.rule]]
+workspace = 4
+persistent = true
+
+# ---------------------------------------------------------------- Shortcuts
+# They replace what Windows does with the same keys. Remove those you do not want.
+
+# Win+number shows a workspace, Win+Shift+number sends the window there.
+[[binds]]
+keys = "Win+1"
+action = "workspace"
+workspace = 1
+
+[[binds]]
+keys = "Win+Shift+1"
+action = "move-to-workspace"
+workspace = 1
+
+[[binds]]
+keys = "Win+2"
+action = "workspace"
+workspace = 2
+
+[[binds]]
+keys = "Win+Shift+2"
+action = "move-to-workspace"
+workspace = 2
+
+[[binds]]
+keys = "Win+3"
+action = "workspace"
+workspace = 3
+
+[[binds]]
+keys = "Win+Shift+3"
+action = "move-to-workspace"
+workspace = 3
+
+[[binds]]
+keys = "Win+4"
+action = "workspace"
+workspace = 4
+
+[[binds]]
+keys = "Win+Shift+4"
+action = "move-to-workspace"
+workspace = 4
+
+# Win+Alt+arrows places the window: left half, right half, whole screen, centered.
+[[binds]]
+keys = "Win+Alt+Left"
+action = "place"
+x = "0%"
+y = "0%"
+width = "50%"
+height = "100%"
+
+[[binds]]
+keys = "Win+Alt+Right"
+action = "place"
+x = "50%"
+y = "0%"
+width = "50%"
+height = "100%"
+
+[[binds]]
+keys = "Win+Alt+Up"
+action = "place"
+x = "0%"
+y = "0%"
+width = "100%"
+height = "100%"
+
+[[binds]]
+keys = "Win+Alt+Down"
+action = "place"
+x = "15%"
+y = "10%"
+width = "70%"
+height = "80%"
+
+[[binds]]
+keys = "Win+Alt+B"
+action = "toggle-bar"

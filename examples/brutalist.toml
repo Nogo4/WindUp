@@ -1,0 +1,281 @@
+# Brutalist: flat colors, thick outlines and hard shadows
+#
+# Everything sits in the strip the bar keeps, so nothing covers a maximized window.
+# To change the mood, start with [vars]. To try it, see the README of this folder.
+
+[vars]
+black = "#0d0d0d"
+white = "#fffdf5"
+yellow = "#ffd60a"
+pink = "#ff8ad2"
+blue = "#7da0ff"
+green = "#2ee59d"
+red = "#ff5147"
+heavy = "Arial Black"
+hard = { color = "$black", blur = 0, x = 5, y = 5 }
+
+[styles.block]
+height = 54
+padding = { left = 16, right = 16 }
+gap = 10
+border = "$black"
+border_width = 3
+shadow = "$hard"
+foreground = "$black"
+font = { family = "$heavy", size = 15, weight = 900 }
+
+[bar]
+edge = "bottom"
+height = 54
+width = "auto"
+margin = { top = 10, bottom = 16 }
+padding = 7
+spacing = 12
+reserve = true
+background = "$white"
+border_width = 3
+border_color = "$black"
+shadow = "$hard"
+foreground = "$black"
+font = { family = "$heavy", size = 15, weight = 900 }
+center = ["workspaces", "tasks"]
+
+[bar.workspaces]
+button_width = 34
+button_radius = 0
+active = "$yellow"
+shown = "$yellow/50"
+hover = "$pink"
+urgent = "$red"
+
+[bar.tasks]
+stack_click = "list"
+icon_size = 26
+button_padding = 7
+button_radius = 0
+indicator = "line"
+indicator_color = "$black"
+active = "$green"
+hover = "$pink"
+pressed = "$blue"
+attention = "$red"
+
+[bar.menu]
+background = "$white"
+border_width = 3
+border_color = "$black"
+radius = 0
+item_radius = 0
+hover = "$yellow"
+separator = "$black"
+shadow = "#00000000"
+
+[bar.tooltip]
+background = "$yellow"
+border_width = 3
+border_color = "$black"
+radius = 0
+shadow = "#00000000"
+
+# The other monitors: only their own windows, without the pinned applications.
+[[bar.override]]
+monitors = "others"
+
+[bar.override.tasks]
+pinned = false
+
+[notifications]
+position = "top-right"
+margin = 20
+width = 380
+padding = 18
+radius = 0
+background = "$green"
+foreground = "$black"
+border = "$black"
+border_width = 3
+shadow = "$hard"
+font = { family = "$heavy", size = 14, weight = 900 }
+
+[[cards]]
+use = "block"
+name = "clock"
+monitors = "all"
+position = "bottom-left"
+margin = 16
+background = "$yellow"
+gap = 14
+children = [
+    { text = "{time.hour}:{time.minute}", font = { size = 28 } },
+    { width = 3, height = 48, background = "$black" },
+    { text = "{time.weekday} {time.day}/{time.month}" },
+]
+
+# The blocks turn red when a reading gets high.
+[[cards]]
+use = "block"
+name = "cpu"
+position = "bottom-right"
+margin = 16
+offset = [-272, 0]
+width = 126
+justify = "between"
+background = "$pink"
+on_click = "taskmgr"
+when = [{ is = "hover", background = "$white" }, { value = "cpu", from = 90, background = "$red" }]
+children = [{ text = "CPU" }, { text = "{cpu.usage}%", text_align = "right" }]
+
+[[cards]]
+use = "block"
+name = "memory"
+position = "bottom-right"
+margin = 16
+offset = [-134, 0]
+width = 126
+justify = "between"
+background = "$blue"
+on_click = "taskmgr"
+when = [{ is = "hover", background = "$white" }, { value = "memory", from = 90, background = "$red" }]
+children = [{ text = "RAM" }, { text = "{memory.percent}%", text_align = "right" }]
+
+[[cards]]
+use = "block"
+name = "volume"
+position = "bottom-right"
+margin = 16
+width = 122
+justify = "between"
+background = "$green"
+on_click = "ms-settings:sound"
+when = [{ is = "hover", background = "$white" }, { is = "volume.muted", background = "#c9c4b6" }]
+children = [
+    { text = "\uE767", font = { family = "Segoe Fluent Icons", size = 18, weight = 700 }, when = [{ is = "volume.muted", text = "\uE74F" }] },
+    { text = "{volume.level}%", text_align = "right" },
+]
+
+# The current track, gone when nothing plays.
+[[cards]]
+use = "block"
+name = "music"
+position = "bottom-left"
+margin = 16
+# Right after the clock.
+offset = [288, 0]
+width = 230
+padding = { left = 0, right = 14 }
+gap = 12
+background = "$white"
+when = [{ is = "media.idle", visible = false }]
+children = [
+    { image = "media.cover", width = 54, height = 54, border = "$black", border_width = 3, background = "$pink" },
+    { layout = "column", align = "start", width = "fill", children = [
+        { text = "{media.title}", width = "fill", font = { size = 13 } },
+        { text = "{media.artist}", width = "fill", font = { family = "Arial", size = 12, weight = 600 } },
+    ] },
+]
+
+# ---------------------------------------------------------------- Behavior
+
+[hide]
+taskbar = true
+
+[workspaces]
+back_and_forth = true
+
+# Workspaces 1 to 4 are always in the bar, even empty.
+[[workspaces.rule]]
+workspace = 1
+persistent = true
+
+[[workspaces.rule]]
+workspace = 2
+persistent = true
+
+[[workspaces.rule]]
+workspace = 3
+persistent = true
+
+[[workspaces.rule]]
+workspace = 4
+persistent = true
+
+# ---------------------------------------------------------------- Shortcuts
+# They replace what Windows does with the same keys. Remove those you do not want.
+
+# Win+number shows a workspace, Win+Shift+number sends the window there.
+[[binds]]
+keys = "Win+1"
+action = "workspace"
+workspace = 1
+
+[[binds]]
+keys = "Win+Shift+1"
+action = "move-to-workspace"
+workspace = 1
+
+[[binds]]
+keys = "Win+2"
+action = "workspace"
+workspace = 2
+
+[[binds]]
+keys = "Win+Shift+2"
+action = "move-to-workspace"
+workspace = 2
+
+[[binds]]
+keys = "Win+3"
+action = "workspace"
+workspace = 3
+
+[[binds]]
+keys = "Win+Shift+3"
+action = "move-to-workspace"
+workspace = 3
+
+[[binds]]
+keys = "Win+4"
+action = "workspace"
+workspace = 4
+
+[[binds]]
+keys = "Win+Shift+4"
+action = "move-to-workspace"
+workspace = 4
+
+# Win+Alt+arrows places the window: left half, right half, whole screen, centered.
+[[binds]]
+keys = "Win+Alt+Left"
+action = "place"
+x = "0%"
+y = "0%"
+width = "50%"
+height = "100%"
+
+[[binds]]
+keys = "Win+Alt+Right"
+action = "place"
+x = "50%"
+y = "0%"
+width = "50%"
+height = "100%"
+
+[[binds]]
+keys = "Win+Alt+Up"
+action = "place"
+x = "0%"
+y = "0%"
+width = "100%"
+height = "100%"
+
+[[binds]]
+keys = "Win+Alt+Down"
+action = "place"
+x = "15%"
+y = "10%"
+width = "70%"
+height = "80%"
+
+[[binds]]
+keys = "Win+Alt+B"
+action = "toggle-bar"
