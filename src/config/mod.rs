@@ -10,6 +10,7 @@ mod notifications;
 mod paint;
 mod paths;
 mod shortcuts;
+mod theme;
 mod time_format;
 mod validate;
 mod widgets;

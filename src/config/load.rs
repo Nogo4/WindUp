@@ -1,8 +1,11 @@
 use std::path::Path;
 
 use anyhow::Context;
+use serde::de::{Deserialize, DeserializeOwned};
+use toml::Spanned;
+use toml::de::{DeTable, DeValue, Deserializer, ValueDeserializer};
 
-use super::Config;
+use super::{Config, theme};
 
 /// The parsed config plus the problems found on the way, already worded for the log.
 #[derive(Debug)]
@@ -23,63 +26,74 @@ pub fn load(path: &Path) -> anyhow::Result<Option<Loaded>> {
 /// Parses the file, salvaging what can be: a section with a bad value still exists, with its
 /// default values, so a typo does not make a component vanish.
 pub fn parse(text: &str) -> Loaded {
-    let error = match toml::from_str::<Config>(text) {
-        Ok(config) => {
+    let mut document = match DeTable::parse(text) {
+        Ok(document) => document,
+        // Not even valid TOML: nothing can be trusted.
+        Err(e) => {
             return Loaded {
-                config,
-                errors: Vec::new(),
+                config: Config::default(),
+                errors: vec![e.to_string()],
             };
         }
-        Err(e) => e.to_string(),
     };
-    let config = match toml::from_str::<toml::Table>(text) {
-        Ok(table) => Config {
-            bar: table
-                .get("bar")
-                .map(|v| v.clone().try_into().unwrap_or_default()),
-            clock: table
-                .get("clock")
-                .map(|v| v.clone().try_into().unwrap_or_default()),
-            notifications: table
-                .get("notifications")
-                .map(|v| v.clone().try_into().unwrap_or_default()),
-            hide: table
-                .get("hide")
-                .map(|v| v.clone().try_into().unwrap_or_default()),
-            shortcuts: table
-                .get("shortcuts")
-                .map(|v| v.clone().try_into().unwrap_or_default()),
-            workspaces: table
-                .get("workspaces")
-                .map(|v| v.clone().try_into().unwrap_or_default()),
-            // Bind by bind: one with a mistake is left out, the others still work.
-            binds: table
-                .get("binds")
-                .and_then(toml::Value::as_array)
-                .map(|list| {
-                    list.iter()
-                        .filter_map(|bind| bind.clone().try_into().ok())
-                        .collect()
-                })
-                .unwrap_or_default(),
-            // Same for widgets: a mistake in one leaves the others on screen.
-            widgets: table
-                .get("widgets")
-                .and_then(toml::Value::as_array)
-                .map(|list| {
-                    list.iter()
-                        .filter_map(|widget| widget.clone().try_into().ok())
-                        .collect()
-                })
-                .unwrap_or_default(),
-        },
-        // Not even valid TOML: nothing can be trusted.
-        Err(_) => Config::default(),
+    let mut problems = Vec::new();
+    theme::expand(document.get_mut(), &mut problems);
+    let mut errors: Vec<String> = problems
+        .into_iter()
+        .map(|(problem, span)| format!("{}: {problem}", place(text, span.start)))
+        .collect();
+    let config = match Config::deserialize(Deserializer::from(document.clone())) {
+        Ok(config) => config,
+        Err(mut e) => {
+            // Read from the document rather than the text, the error does not know the text.
+            e.set_input(Some(text));
+            errors.push(e.to_string());
+            salvage(document.get_ref())
+        }
     };
-    Loaded {
-        config,
-        errors: vec![error],
+    Loaded { config, errors }
+}
+
+/// The same words as the errors of the TOML parser.
+fn place(text: &str, offset: usize) -> String {
+    let before = &text[..offset.min(text.len())];
+    let line = before.matches('\n').count() + 1;
+    let column = before.chars().rev().take_while(|c| *c != '\n').count() + 1;
+    format!("line {line}, column {column}")
+}
+
+/// Reads each section by itself.
+fn salvage(document: &DeTable) -> Config {
+    Config {
+        bar: section(document, "bar"),
+        clock: section(document, "clock"),
+        notifications: section(document, "notifications"),
+        hide: section(document, "hide"),
+        shortcuts: section(document, "shortcuts"),
+        workspaces: section(document, "workspaces"),
+        binds: entries(document, "binds"),
+        widgets: entries(document, "widgets"),
     }
+}
+
+fn read<T: DeserializeOwned>(value: &Spanned<DeValue>) -> Option<T> {
+    T::deserialize(ValueDeserializer::from(value.clone())).ok()
+}
+
+/// The defaults if there is a mistake in it, `None` only if the section is not there.
+fn section<T: DeserializeOwned + Default>(document: &DeTable, name: &str) -> Option<T> {
+    document
+        .get(name)
+        .map(|value| read(value).unwrap_or_default())
+}
+
+/// Entry by entry: one with a mistake is left out, the others still work.
+fn entries<T: DeserializeOwned>(document: &DeTable, name: &str) -> Vec<T> {
+    document
+        .get(name)
+        .and_then(|value| value.get_ref().as_array())
+        .map(|list| list.iter().filter_map(read).collect())
+        .unwrap_or_default()
 }
 
 #[cfg(test)]
