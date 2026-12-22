@@ -18,7 +18,7 @@ pub use animation::{AnimatedProperty, Animation, Easing};
 pub use backend::{Backend, LayerId, LayerKind, TextMeasurer};
 pub use color::Color;
 pub use geometry::{Rect, Screen, Size};
-pub use input::{InputKind, LayerInput, NavKey};
+pub use input::{InputKind, LayerInput, NavKey, Wheel};
 pub use paint::{Corners, MAX_STOPS, Paint, Shadow, Stop, Stops, linear_ends};
 pub use scene::{DrawCommand, Fit, Frame, Scene};
 pub use text::{TextAlign, TextStyle};

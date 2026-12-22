@@ -36,6 +36,8 @@ pub enum InputKind {
     Leave,
     Press(MouseButton),
     Release(MouseButton),
+    /// One notch of the wheel.
+    Scroll(Wheel),
     /// The delay asked for with `Backend::set_timer` is over.
     Timer,
     /// The screen shows a new frame: time for the next step of an animation. Carries the
@@ -52,9 +54,16 @@ impl InputKind {
     pub fn is_pointer(self) -> bool {
         matches!(
             self,
-            Self::Move | Self::Leave | Self::Press(_) | Self::Release(_)
+            Self::Move | Self::Leave | Self::Press(_) | Self::Release(_) | Self::Scroll(_)
         )
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Wheel {
+    /// Away from the user.
+    Up,
+    Down,
 }
 
 /// The keys a menu reacts to.

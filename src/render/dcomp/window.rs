@@ -1,7 +1,8 @@
 use std::cell::{Cell, RefCell};
 use std::sync::Once;
 
-use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, WPARAM};
+use windows::Win32::Graphics::Gdi::ScreenToClient;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
@@ -13,7 +14,7 @@ use windows::core::w;
 
 use super::frames;
 use crate::model::MouseButton;
-use crate::render::{InputKind, LayerKind, NavKey};
+use crate::render::{InputKind, LayerKind, NavKey, Wheel};
 
 /// The longest step an animation takes at once.
 const MAX_FRAME: std::time::Duration = std::time::Duration::from_millis(50);
@@ -46,6 +47,8 @@ thread_local! {
     static INPUT: RefCell<Vec<RawInput>> = const { RefCell::new(Vec::new()) };
     /// The layer the pointer is over, so `WM_MOUSELEAVE` is asked for once per visit.
     static TRACKED: Cell<Option<HWND>> = const { Cell::new(None) };
+    /// The layer the wheel last turned over, and the part of a notch left over.
+    static WHEEL: Cell<(Option<HWND>, i32)> = const { Cell::new((None, 0)) };
 }
 
 /// Creates the window hosting one layer, in physical pixels.
@@ -175,6 +178,58 @@ pub fn take_input() -> Vec<RawInput> {
 const MK_SHIFT: usize = 0x0004;
 const MK_CONTROL: usize = 0x0008;
 
+/// Adds a turn of the wheel to the part of a notch left over by the previous ones: touchpads and
+/// smooth wheels send many small turns. Returns the whole notches, positive away from the user,
+/// and what is left.
+fn notches(left: i32, delta: i32) -> (i32, i32) {
+    let notch = WHEEL_DELTA as i32;
+    // Turned back: what was left the other way no longer counts.
+    let total = if left.signum() == -delta.signum() {
+        delta
+    } else {
+        left + delta
+    };
+    (total / notch, total % notch)
+}
+
+fn record_wheel(hwnd: HWND, wparam: WPARAM, lparam: LPARAM) {
+    let left = match WHEEL.get() {
+        (Some(layer), left) if layer == hwnd => left,
+        _ => 0,
+    };
+    let (count, left) = notches(left, ((wparam.0 >> 16) & 0xffff) as i16 as i32);
+    WHEEL.set((Some(hwnd), left));
+    // Unlike the other mouse messages, this one has screen coordinates.
+    let (x, y) = position(lparam);
+    let mut at = POINT { x, y };
+    let _ = unsafe { ScreenToClient(hwnd, &mut at) };
+    let wheel = if count > 0 { Wheel::Up } else { Wheel::Down };
+    for _ in 0..count.abs() {
+        record(RawInput {
+            hwnd,
+            kind: InputKind::Scroll(wheel),
+            x: at.x,
+            y: at.y,
+            shift: wparam.0 & MK_SHIFT != 0,
+            ctrl: wparam.0 & MK_CONTROL != 0,
+        });
+    }
+}
+
+/// The signed low and high words of the `lParam` of mouse messages.
+fn position(lparam: LPARAM) -> (i32, i32) {
+    (
+        (lparam.0 & 0xffff) as i16 as i32,
+        ((lparam.0 >> 16) & 0xffff) as i16 as i32,
+    )
+}
+
+fn record(input: RawInput) {
+    INPUT.with_borrow_mut(|queue| queue.push(input));
+    let thread = unsafe { GetCurrentThreadId() };
+    let _ = unsafe { PostThreadMessageW(thread, WM_INPUT_WAKE, WPARAM(0), LPARAM(0)) };
+}
+
 extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     let kind = match msg {
         // A click on a WS_EX_NOACTIVATE window can still activate it on some paths: refuse.
@@ -205,6 +260,10 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM)
         WM_RBUTTONUP => Some(InputKind::Release(MouseButton::Right)),
         WM_MBUTTONDOWN => Some(InputKind::Press(MouseButton::Middle)),
         WM_MBUTTONUP => Some(InputKind::Release(MouseButton::Middle)),
+        WM_MOUSEWHEEL => {
+            record_wheel(hwnd, wparam, lparam);
+            return LRESULT(0);
+        }
         WM_TIMER if wparam.0 == TIMER => {
             let _ = unsafe { KillTimer(Some(hwnd), TIMER) };
             Some(InputKind::Timer)
@@ -233,15 +292,11 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM)
             ctrl: false,
         };
         if kind.is_pointer() {
-            // Client coordinates, signed: the low and high words of lParam.
-            input.x = (lparam.0 & 0xffff) as i16 as i32;
-            input.y = ((lparam.0 >> 16) & 0xffff) as i16 as i32;
+            (input.x, input.y) = position(lparam);
             input.shift = wparam.0 & MK_SHIFT != 0;
             input.ctrl = wparam.0 & MK_CONTROL != 0;
         }
-        INPUT.with_borrow_mut(|queue| queue.push(input));
-        let thread = unsafe { GetCurrentThreadId() };
-        let _ = unsafe { PostThreadMessageW(thread, WM_INPUT_WAKE, WPARAM(0), LPARAM(0)) };
+        record(input);
         if msg == WM_ACTIVATE {
             // Activation also goes through the default handling (focus, caption state).
             return unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) };
@@ -269,5 +324,21 @@ fn track_leave(hwnd: HWND) {
     };
     if let Err(e) = unsafe { TrackMouseEvent(&mut track) } {
         log::warn!("TrackMouseEvent: {e}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn small_turns_of_the_wheel_add_up_to_notches() {
+        assert_eq!(notches(0, 120), (1, 0));
+        assert_eq!(notches(0, -240), (-2, 0));
+        assert_eq!(notches(0, 50), (0, 50));
+        assert_eq!(notches(100, 50), (1, 30));
+        assert_eq!(notches(-100, -50), (-1, -30));
+        // Turned back.
+        assert_eq!(notches(100, -30), (0, -30));
     }
 }
