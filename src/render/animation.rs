@@ -11,7 +11,10 @@ pub enum AnimatedProperty {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Easing {
     Linear,
+    EaseInCubic,
+    EaseOutQuad,
     EaseOutCubic,
+    EaseInOut,
 }
 
 impl Easing {
@@ -21,8 +24,13 @@ impl Easing {
     pub fn cubic(self) -> [f32; 4] {
         match self {
             Easing::Linear => [0.0, 1.0, 0.0, 0.0],
+            Easing::EaseInCubic => [0.0, 0.0, 0.0, 1.0],
+            // 1 − (1 − u)²
+            Easing::EaseOutQuad => [0.0, 2.0, -1.0, 0.0],
             // 1 − (1 − u)³
             Easing::EaseOutCubic => [0.0, 3.0, -3.0, 1.0],
+            // 3u² − 2u³: starts and ends gently.
+            Easing::EaseInOut => [0.0, 0.0, 3.0, -2.0],
         }
     }
 }
@@ -80,7 +88,13 @@ mod tests {
 
     #[test]
     fn easings_start_at_zero_and_end_at_one() {
-        for easing in [Easing::Linear, Easing::EaseOutCubic] {
+        for easing in [
+            Easing::Linear,
+            Easing::EaseInCubic,
+            Easing::EaseOutQuad,
+            Easing::EaseOutCubic,
+            Easing::EaseInOut,
+        ] {
             assert_eq!(progress(easing, 0.0), 0.0, "{easing:?}");
             assert!((progress(easing, 1.0) - 1.0).abs() < 1e-6, "{easing:?}");
         }

@@ -28,10 +28,19 @@ pub fn hex_color<'de, D: Deserializer<'de>>(d: D) -> Result<Color, D::Error> {
 }
 
 pub fn easing<'de, D: Deserializer<'de>>(d: D) -> Result<Easing, D::Error> {
-    const NAMES: &[&str] = &["linear", "ease-out-cubic"];
+    const NAMES: &[&str] = &[
+        "linear",
+        "ease-in-cubic",
+        "ease-out-quad",
+        "ease-out-cubic",
+        "ease-in-out",
+    ];
     match String::deserialize(d)?.as_str() {
         "linear" => Ok(Easing::Linear),
+        "ease-in-cubic" => Ok(Easing::EaseInCubic),
+        "ease-out-quad" => Ok(Easing::EaseOutQuad),
         "ease-out-cubic" => Ok(Easing::EaseOutCubic),
+        "ease-in-out" => Ok(Easing::EaseInOut),
         other => Err(de::Error::unknown_variant(other, NAMES)),
     }
 }
