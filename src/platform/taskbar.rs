@@ -41,7 +41,10 @@ impl Taskbar {
         }
     }
 
-    fn hide_all(&self) {
+    /// Hiding the primary taskbar can make Explorer show the others again, a few milliseconds
+    /// later. `on_event` only hears of it once the window events have started: call this again
+    /// then.
+    pub fn hide_all(&self) {
         set_visible(false);
     }
 }

@@ -110,6 +110,9 @@ fn main() -> anyhow::Result<()> {
     // The pins are kept next to the config: they are the user's, like the config.
     let pins = path.with_file_name("pins.toml");
     let sources = Sources::start(&topics, shortcuts, images, pins)?;
+    if let Some(taskbar) = &taskbar {
+        taskbar.hide_all();
+    }
 
     if watch_areas {
         send_window_areas(&mut areas, &mut app);
