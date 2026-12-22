@@ -143,6 +143,7 @@ fn salvage(document: &DeTable) -> Config {
         binds: entries(document, "binds"),
         widgets: entries(document, "widgets"),
         cards: entries(document, "cards"),
+        wallpapers: entries(document, "wallpapers"),
     }
 }
 

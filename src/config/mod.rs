@@ -16,6 +16,7 @@ mod shortcuts;
 mod theme;
 mod time_format;
 mod validate;
+mod wallpapers;
 mod widgets;
 mod workspaces;
 
@@ -38,6 +39,7 @@ pub use opening::{OpenState, WindowsConfig};
 pub use paths::default_path;
 pub use shortcuts::ShortcutsConfig;
 pub use time_format::TimeFormat;
+pub use wallpapers::{WallpaperConfig, wallpaper_for};
 pub use widgets::{
     Align, GaugeConfig, MONTHS, Piece, Sample, Style, Units, WEEKDAYS, WidgetConfig, WidgetKind,
     default_label, parse_format, parse_format_with,
@@ -64,4 +66,7 @@ pub struct Config {
     /// `[[cards]]`: free layouts, each a component of its own.
     #[serde(default)]
     pub cards: Vec<CardConfig>,
+    /// `[[wallpapers]]`: the last one naming a monitor is the one it gets.
+    #[serde(default)]
+    pub wallpapers: Vec<WallpaperConfig>,
 }

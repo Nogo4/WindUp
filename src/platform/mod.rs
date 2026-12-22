@@ -10,5 +10,6 @@ pub mod recovery;
 pub mod registry;
 pub mod taskbar;
 pub mod transition;
+pub mod wallpaper;
 pub mod window;
 pub mod workspaces;

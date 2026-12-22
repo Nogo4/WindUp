@@ -17,6 +17,7 @@ use desktop::Desktop;
 use model::{Event, ImageStore, PixelRect, Shortcut, Target, Topic};
 use platform::opening::MaximizeOnOpen;
 use platform::taskbar::Taskbar;
+use platform::wallpaper::Wallpapers;
 use platform::workspaces::WorkspaceManager;
 use platform::{display, message_loop};
 use render::dcomp::DCompBackend;
@@ -47,10 +48,17 @@ fn main() -> anyhow::Result<()> {
     };
 
     display::init_dpi_awareness();
-    let images = ImageStore::default();
-    let mut app = App::new(Box::new(DCompBackend::new(images.clone())?));
     // Relative paths start from the config's folder, where the pictures of a theme are.
     let folder = path.parent().map(Path::to_path_buf).unwrap_or_default();
+    // Dropped last, once our windows are gone: Windows tells every window about a new wallpaper,
+    // and ours would not answer while `main` waits for it.
+    let wallpapers = Wallpapers::start(
+        std::mem::take(&mut config.wallpapers),
+        folder.clone(),
+        display::monitors_left_to_right(),
+    );
+    let images = ImageStore::default();
+    let mut app = App::new(Box::new(DCompBackend::new(images.clone())?));
     // Dropped when `main` returns, like the taskbar: the room kept for the bars is given back.
     let mut desktop = Desktop::new(&mut config, folder, images.clone());
     desktop.show(display::monitors_left_to_right(), &mut app);
@@ -147,6 +155,9 @@ fn main() -> anyhow::Result<()> {
             }
             if let Some(workspaces) = &mut workspaces {
                 workspaces.on_event(&event);
+            }
+            if let Some(wallpapers) = &wallpapers {
+                wallpapers.on_event(&event);
             }
             desktop.on_event(&event, &mut app);
             if let Event::Shortcut(shortcut) = &event {
