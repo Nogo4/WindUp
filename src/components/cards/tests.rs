@@ -1,7 +1,7 @@
 use super::*;
 use crate::config::{BlockConfig, load};
+use crate::model::{Control, MediaCommand, PlaybackStatus, Volume, VolumeChange};
 use crate::model::{Event, Image, ImageStore, LocalTime, MediaSession, MediaSessionId, Memory};
-use crate::model::{PlaybackStatus, Volume};
 use crate::render::dcomp::snapshot::Snapshot;
 
 /// Every character is 8 DIPs wide.
@@ -277,6 +277,29 @@ fn hover_and_clicks_go_to_the_block_under_the_pointer() {
     assert_eq!(click(30.0), Some(Action::Launch("card".into())));
     assert_eq!(click(50.0), None);
     assert!(!card("text = \"a\"").interactive());
+}
+
+#[test]
+fn buttons_control_the_player() {
+    let mut c = card(
+        r##"
+        children = [
+            { width = 20, height = 20, on_click = "media:previous" },
+            { width = 20, height = 20, on_click = "media:next", on_scroll_up = "volume:+2" },
+        ]"##,
+    );
+    // No reading, but the controls need their sources.
+    assert!(c.subscriptions().contains(&Topic::Media));
+    assert!(c.subscriptions().contains(&Topic::Audio));
+    let mut at = |kind, x| c.pointer(LayerInput::at(kind, x, 10.0)).action;
+    let release = InputKind::Release(MouseButton::Left);
+    let media = |command| Some(Action::Control(Control::Media(command)));
+    assert_eq!(at(release, 5.0), media(MediaCommand::Previous));
+    assert_eq!(at(release, 25.0), media(MediaCommand::Next));
+    let scroll = InputKind::Scroll(Wheel::Up);
+    let louder = Control::Volume(VolumeChange::By(2));
+    assert_eq!(at(scroll, 25.0), Some(Action::Control(louder)));
+    assert_eq!(at(scroll, 5.0), None);
 }
 
 #[test]

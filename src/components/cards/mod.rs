@@ -8,7 +8,7 @@ use std::time::Duration;
 use anyhow::anyhow;
 
 use super::{Action, Component, Entrance, Response, Widget};
-use crate::config::{BlockLength, CardConfig, FontConfig, Length, Sides};
+use crate::config::{BlockLength, CardConfig, ClickAction, FontConfig, Length, Sides};
 use crate::model::{ImageId, MouseButton, State, Topic};
 use crate::render::*;
 pub use build::Load;
@@ -280,13 +280,14 @@ impl Card {
         hovered
     }
 
-    /// What a click with `button` opens: the front-most block under the pointer decides.
-    fn target(&self, area: Rect, x: f32, y: f32, button: MouseButton) -> Option<String> {
+    /// What a click or a turn of the wheel does: the front-most block under the pointer that
+    /// reacts to it decides.
+    fn target(&self, area: Rect, input: LayerInput) -> Option<ClickAction> {
         self.blocks(area)
             .into_iter()
             .rev()
-            .filter(|(_, rect)| rect.contains(x, y))
-            .find_map(|(node, _)| node.launch(button))
+            .filter(|(_, rect)| rect.contains(input.x, input.y))
+            .find_map(|(node, _)| node.action(input.kind))
             .cloned()
     }
 }
@@ -298,21 +299,21 @@ impl Node {
             .any(|rule| rule.conditions.contains(&Condition::Hover))
     }
 
-    fn launch(&self, button: MouseButton) -> Option<&String> {
-        match button {
-            MouseButton::Left => self.block.on_click.as_ref(),
-            MouseButton::Right => self.block.on_right_click.as_ref(),
-            MouseButton::Middle => self.block.on_middle_click.as_ref(),
+    fn action(&self, input: InputKind) -> Option<&ClickAction> {
+        let block = &self.block;
+        match input {
+            InputKind::Release(MouseButton::Left) => block.on_click.as_ref(),
+            InputKind::Release(MouseButton::Right) => block.on_right_click.as_ref(),
+            InputKind::Release(MouseButton::Middle) => block.on_middle_click.as_ref(),
+            InputKind::Scroll(Wheel::Up) => block.on_scroll_up.as_ref(),
+            InputKind::Scroll(Wheel::Down) => block.on_scroll_down.as_ref(),
             _ => None,
         }
     }
 
     fn interactive(&self) -> bool {
-        let block = &self.block;
         self.reacts()
-            || block.on_click.is_some()
-            || block.on_right_click.is_some()
-            || block.on_middle_click.is_some()
+            || self.actions().next().is_some()
             || self.children().iter().any(Node::interactive)
     }
 }
@@ -359,13 +360,10 @@ impl Widget for Card {
         }
         let before = self.hovered(area);
         self.pointer = (input.kind != InputKind::Leave).then_some((input.x, input.y));
-        let action = match input.kind {
-            InputKind::Release(button) => self.target(area, input.x, input.y, button),
-            _ => None,
-        };
+        let action = self.target(area, input);
         Response {
             redraw: self.hovered(area) != before,
-            action: action.map(Action::Launch),
+            action: action.map(Action::from),
             ..Response::default()
         }
     }

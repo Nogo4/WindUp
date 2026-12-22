@@ -14,8 +14,7 @@ use std::time::{Duration, SystemTime};
 
 use windows::Win32::System::WinRT::{RO_INIT_MULTITHREADED, RoInitialize, RoUninitialize};
 
-use crate::model::ImageStore;
-use crate::model::MediaSessionId;
+use crate::model::{ImageStore, MediaCommand, MediaSessionId};
 use players::Players;
 
 /// What changed in a session, and so has to be read again.
@@ -31,6 +30,7 @@ pub enum Command {
     SessionsChanged,
     CurrentChanged,
     Changed(MediaSessionId, Part),
+    Control(MediaCommand),
     Stop,
 }
 
@@ -55,6 +55,10 @@ impl Media {
             commands,
             thread: Some(thread),
         })
+    }
+
+    pub fn control(&self, command: MediaCommand) {
+        let _ = self.commands.send(Command::Control(command));
     }
 }
 
@@ -90,6 +94,7 @@ fn follow(
             Command::SessionsChanged => players.refresh_sessions(),
             Command::CurrentChanged => players.refresh_current(),
             Command::Changed(id, part) => players.update(id, part),
+            Command::Control(command) => players.control(command),
             Command::Stop => break,
         };
         // A player closing while being read fails that read only.

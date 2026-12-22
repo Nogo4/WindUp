@@ -203,6 +203,7 @@ fn with_opacity(hex: &str, percent: u8) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    use crate::config::ClickAction;
     use crate::config::load::{Loaded, parse};
     use crate::render::{Color, Corners, Paint};
 
@@ -336,6 +337,9 @@ mod tests {
         let widget = &config.widgets[0];
         assert_eq!(widget.icon, "$a");
         assert_eq!(widget.format(), "$5 {usage}");
-        assert_eq!(widget.on_click.as_deref(), Some("$env:TEMP"));
+        assert_eq!(
+            widget.on_click,
+            Some(ClickAction::Launch("$env:TEMP".into()))
+        );
     }
 }

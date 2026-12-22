@@ -27,7 +27,7 @@ use std::path::PathBuf;
 use windows::Win32::UI::WindowsAndMessaging::MSG;
 
 pub use crate::model::ImageStore;
-use crate::model::{Event, Topic};
+use crate::model::{Control, Event, Topic};
 pub use input::SwallowedShortcuts;
 pub use tasks::Command as TasksCommand;
 
@@ -39,8 +39,8 @@ pub struct Sources {
     _windows: Option<winevent::WindowEvents>,
     _input: Option<input::InputHooks>,
     poller: Option<poll::Poller>,
-    _audio: Option<audio::Audio>,
-    _media: Option<media::Media>,
+    audio: Option<audio::Audio>,
+    media: Option<media::Media>,
     _network: Option<network::NetworkStatus>,
     _wifi: Option<wifi::Wifi>,
     _bluetooth: Option<bluetooth::Bluetooth>,
@@ -138,8 +138,8 @@ impl Sources {
             _windows: windows,
             _input: input,
             poller,
-            _audio: audio,
-            _media: media,
+            audio,
+            media,
             _network: network,
             _wifi: wifi,
             _bluetooth: bluetooth,
@@ -154,6 +154,22 @@ impl Sources {
     pub fn tasks(&self, command: TasksCommand) {
         if let Some(tasks) = &self.tasks {
             tasks.send(command);
+        }
+    }
+
+    /// Changes the volume, or drives the media player. The new value comes back as an event.
+    pub fn control(&self, control: Control) {
+        match control {
+            Control::Volume(change) => {
+                if let Some(audio) = &self.audio {
+                    audio.change_volume(change);
+                }
+            }
+            Control::Media(command) => {
+                if let Some(media) = &self.media {
+                    media.control(command);
+                }
+            }
         }
     }
 

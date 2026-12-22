@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 use std::sync::mpsc::Sender;
+use std::time::SystemTime;
 
 use windows::Foundation::TypedEventHandler;
 use windows::Media::Control::{
@@ -13,8 +14,9 @@ use windows::Storage::Streams::{DataReader, IRandomAccessStreamReference};
 
 use super::matching::match_sessions;
 use super::{Command, Part, duration, system_time};
-use crate::model::ImageStore;
-use crate::model::{Event, Image, MediaSession, MediaSessionId, PlaybackStatus, Timeline};
+use crate::model::{
+    Event, Image, ImageStore, MediaCommand, MediaSession, MediaSessionId, PlaybackStatus, Timeline,
+};
 use crate::sources::queue;
 use crate::sources::winrt::forward;
 
@@ -149,6 +151,41 @@ impl Players {
         }
         if player.info != before {
             queue::push([Event::MediaSession(player.info.clone())]);
+        }
+        Ok(())
+    }
+
+    /// Asks the current player. What changes comes back through its events.
+    pub fn control(&self, command: MediaCommand) -> windows::core::Result<()> {
+        let Some(player) = self.current.and_then(|id| self.players.get(&id)) else {
+            log::debug!("{command:?}: no media player");
+            return Ok(());
+        };
+        let session = &player.session;
+        let asked = match command {
+            MediaCommand::PlayPause => session.TryTogglePlayPauseAsync()?,
+            MediaCommand::Next => session.TrySkipNextAsync()?,
+            MediaCommand::Previous => session.TrySkipPreviousAsync()?,
+            MediaCommand::Stop => session.TryStopAsync()?,
+            MediaCommand::SeekBy(_) => {
+                let target = player.info.timeline.and_then(|timeline| {
+                    timeline.seek(command, SystemTime::now(), player.info.status)
+                });
+                let Some(target) = target else {
+                    log::debug!(
+                        "{command:?}: {} does not tell its position",
+                        player.info.app
+                    );
+                    return Ok(());
+                };
+                // Our positions count from the start of the track, which need not be 0.
+                let start = session.GetTimelineProperties()?.StartTime()?.Duration;
+                let ticks = i64::try_from(target.as_nanos() / 100).unwrap_or(i64::MAX);
+                session.TryChangePlaybackPositionAsync(start.saturating_add(ticks))?
+            }
+        };
+        if !asked.join()? {
+            log::warn!("{} refused {command:?}", player.info.app);
         }
         Ok(())
     }

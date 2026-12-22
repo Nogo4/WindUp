@@ -2,7 +2,7 @@
 
 use std::time::{Duration, SystemTime};
 
-use super::ImageId;
+use super::{ImageId, MediaCommand};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PlaybackStatus {
@@ -31,6 +31,27 @@ impl Timeline {
         // A clock set back gives no elapsed time rather than an error.
         let elapsed = now.duration_since(self.updated).unwrap_or_default();
         (self.position + elapsed).min(self.length)
+    }
+
+    /// Where `command` moves the track to. `None` when it does not move within the track.
+    pub fn seek(
+        &self,
+        command: MediaCommand,
+        now: SystemTime,
+        status: PlaybackStatus,
+    ) -> Option<Duration> {
+        match command {
+            MediaCommand::SeekBy(seconds) => {
+                let step = Duration::from_secs(seconds.unsigned_abs().into());
+                let position = self.position_at(now, status);
+                Some(if seconds < 0 {
+                    position.saturating_sub(step)
+                } else {
+                    (position + step).min(self.length)
+                })
+            }
+            _ => None,
+        }
     }
 }
 
@@ -83,6 +104,16 @@ mod tests {
             timeline.position_at(at(5), PlaybackStatus::Paused),
             Duration::from_secs(10)
         );
+    }
+
+    #[test]
+    fn seeks_from_the_current_position_and_within_the_track() {
+        let seek = |command| timeline().seek(command, at(5), PlaybackStatus::Playing);
+        let seconds = |s| Some(Duration::from_secs(s));
+        assert_eq!(seek(MediaCommand::SeekBy(10)), seconds(25));
+        assert_eq!(seek(MediaCommand::SeekBy(-20)), seconds(0));
+        assert_eq!(seek(MediaCommand::SeekBy(90)), seconds(60));
+        assert_eq!(seek(MediaCommand::Next), None);
     }
 
     #[test]

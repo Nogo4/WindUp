@@ -56,6 +56,8 @@ pub struct Sources {
     list: Vec<Source>,
     /// Something else than a reading comes from the media player.
     pub needs_media: bool,
+    /// What the controls of the card need: they work only while their source runs.
+    pub controls: Vec<Topic>,
 }
 
 impl Sources {
@@ -71,6 +73,7 @@ impl Sources {
             },
             list: Vec::new(),
             needs_media: false,
+            controls: Vec::new(),
         }
     }
 
@@ -237,7 +240,7 @@ impl Sources {
             .list
             .iter()
             .flat_map(|s| reading::topics(s.options.kind));
-        for topic in readings.chain(media) {
+        for topic in readings.chain(media).chain(&self.controls) {
             if !topics.contains(topic) {
                 topics.push(*topic);
             }

@@ -18,12 +18,14 @@ use windows::Win32::System::Com::{
     CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize,
 };
 
+use crate::model::VolumeChange;
 use callbacks::DeviceNotifications;
 use endpoint::Endpoint;
 
 pub enum Command {
     DefaultDeviceChanged,
     RefreshSessions,
+    ChangeVolume(VolumeChange),
     Stop,
 }
 
@@ -48,6 +50,10 @@ impl Audio {
             commands,
             thread: Some(thread),
         })
+    }
+
+    pub fn change_volume(&self, change: VolumeChange) {
+        let _ = self.commands.send(Command::ChangeVolume(change));
     }
 }
 
@@ -88,6 +94,13 @@ fn follow(received: &Receiver<Command>, commands: Sender<Command>) -> windows::c
                     && let Err(e) = endpoint.refresh_sessions()
                 {
                     log::warn!("audio sessions: {e}");
+                }
+            }
+            Command::ChangeVolume(change) => {
+                if let Some(endpoint) = &endpoint
+                    && let Err(e) = endpoint.change_volume(change)
+                {
+                    log::warn!("audio volume: {e}");
                 }
             }
             Command::Stop => break,

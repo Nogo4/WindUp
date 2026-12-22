@@ -16,7 +16,7 @@ use windows::core::{Interface, PWSTR};
 
 use super::callbacks::{SessionChanges, SessionCreated, VolumeChanges};
 use super::{Command, percent};
-use crate::model::{AudioDevice, AudioSession, Event, Volume};
+use crate::model::{AudioDevice, AudioSession, Event, Volume, VolumeChange};
 use crate::platform::process;
 use crate::sources::queue;
 
@@ -56,10 +56,7 @@ impl Endpoint {
         queue::push([Event::AudioDevice(Some(AudioDevice { id, name }))]);
 
         let volume: IAudioEndpointVolume = unsafe { device.Activate(CLSCTX_ALL, None)? };
-        queue::push([Event::Volume(Volume {
-            level: percent(unsafe { volume.GetMasterVolumeLevelScalar()? }),
-            muted: unsafe { volume.GetMute()? }.as_bool(),
-        })]);
+        queue::push([Event::Volume(read_volume(&volume)?)]);
         let volume_changes: IAudioEndpointVolumeCallback = VolumeChanges.into();
         unsafe { volume.RegisterControlChangeNotify(&volume_changes)? };
 
@@ -76,6 +73,23 @@ impl Endpoint {
         };
         endpoint.refresh_sessions()?;
         Ok(Some(endpoint))
+    }
+
+    /// Windows then reports the new volume, as it does for anyone else's change.
+    pub fn change_volume(&self, change: VolumeChange) -> windows::core::Result<()> {
+        let before = read_volume(&self.volume)?;
+        let after = change.apply(before);
+        unsafe {
+            if after.level != before.level {
+                let scalar = f32::from(after.level) / 100.0;
+                self.volume
+                    .SetMasterVolumeLevelScalar(scalar, std::ptr::null())?;
+            }
+            if after.muted != before.muted {
+                self.volume.SetMute(after.muted, std::ptr::null())?;
+            }
+        }
+        Ok(())
     }
 
     /// Starts following new sessions and forgets expired ones.
@@ -130,6 +144,13 @@ impl Drop for Endpoint {
                 .UnregisterControlChangeNotify(&self.volume_changes);
         }
     }
+}
+
+fn read_volume(volume: &IAudioEndpointVolume) -> windows::core::Result<Volume> {
+    Ok(Volume {
+        level: percent(unsafe { volume.GetMasterVolumeLevelScalar()? }),
+        muted: unsafe { volume.GetMute()? }.as_bool(),
+    })
 }
 
 fn unregister(session: &Session) {

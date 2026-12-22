@@ -3,6 +3,7 @@
 mod apps;
 mod audio;
 mod bluetooth;
+mod control;
 mod event;
 mod image;
 mod input;
@@ -21,6 +22,7 @@ mod workspaces;
 pub use apps::App;
 pub use audio::{AudioDevice, AudioSession, Volume};
 pub use bluetooth::{BluetoothDevice, BluetoothDeviceId, BluetoothDeviceKind, RadioState};
+pub use control::{Control, MediaCommand, VolumeChange};
 pub use event::{Event, Topic};
 pub use image::{Image, ImageId, ImageStore};
 pub use input::{Key, LockKeys, Modifiers, MouseButton, Point};

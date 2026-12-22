@@ -10,8 +10,8 @@ pub mod widgets;
 
 use std::time::Duration;
 
-use crate::config::{Length, Position, Sides};
-use crate::model::{AppId, State, Topic, WindowId};
+use crate::config::{ClickAction, Length, Position, Sides};
+use crate::model::{AppId, Control, State, Topic, WindowId};
 use crate::render::{AnimatedProperty, Animation, Easing, Frame, LayerInput, Rect, Scene, Size};
 pub use popup::{Menu, MenuItem, MenuRequest, Tip, TooltipRequest};
 
@@ -77,6 +77,8 @@ pub enum Action {
     /// Open a program, a file or a link (`ms-settings:`, `https:`...). A program that already
     /// runs gets a new instance.
     Launch(String),
+    /// Change the volume, or drive the media player.
+    Control(Control),
     /// Ask the window to close, as its close button would.
     Close(WindowId),
     CloseAll(Vec<WindowId>),
@@ -92,6 +94,15 @@ pub enum Action {
         monitor: String,
         number: u32,
     },
+}
+
+impl From<ClickAction> for Action {
+    fn from(action: ClickAction) -> Self {
+        match action {
+            ClickAction::Launch(target) => Self::Launch(target),
+            ClickAction::Control(control) => Self::Control(control),
+        }
+    }
 }
 
 /// A slide in from the edge the component is placed against, played once when it appears.

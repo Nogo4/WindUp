@@ -245,6 +245,7 @@ fn perform(action: Action, sources: &Sources, workspaces: Option<&mut WorkspaceM
         Action::Close(id) => window::close(id),
         Action::CloseAll(ids) => ids.into_iter().for_each(window::close),
         Action::Launch(target) => platform::process::launch(&target),
+        Action::Control(control) => sources.control(control),
         Action::Pin(app) => sources.tasks(TasksCommand::Pin(app)),
         Action::Unpin(app) => sources.tasks(TasksCommand::Unpin(app)),
         Action::MovePin { from, to } => sources.tasks(TasksCommand::Move { from, to }),

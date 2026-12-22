@@ -3,6 +3,7 @@
 mod bar;
 mod binds;
 mod cards;
+mod click;
 mod clock;
 mod hide;
 mod layout;
@@ -29,6 +30,7 @@ pub use bar::{
 };
 pub use binds::{Bind, BindAction};
 pub use cards::{BlockConfig, BlockLength, CardConfig, Layout, Place, When};
+pub use click::ClickAction;
 pub use clock::{ClockConfig, FontConfig};
 pub use hide::HideConfig;
 pub use layout::{Edge, EdgeAlign, Length, Position, Sides, Span, Width};

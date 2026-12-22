@@ -3,7 +3,9 @@
 use anyhow::{anyhow, bail};
 
 use super::source::{Condition, Piece, Sources};
-use crate::config::{Align, BlockConfig, BlockLength, FontOverride, Layout, Place, When};
+use crate::config::{
+    Align, BlockConfig, BlockLength, ClickAction, FontOverride, Layout, Place, When,
+};
 use crate::model::ImageId;
 use crate::render::*;
 
@@ -43,6 +45,19 @@ impl Node {
             Content::Children(children) => children,
             _ => &[],
         }
+    }
+
+    pub fn actions(&self) -> impl Iterator<Item = &ClickAction> {
+        let block = &self.block;
+        [
+            &block.on_click,
+            &block.on_right_click,
+            &block.on_middle_click,
+            &block.on_scroll_up,
+            &block.on_scroll_down,
+        ]
+        .into_iter()
+        .flatten()
     }
 }
 
@@ -162,13 +177,19 @@ impl Builder<'_> {
             width: length(block.width, inner.width + block.padding.horizontal()),
             height: length(block.height, inner.height + block.padding.vertical()),
         };
-        Ok(Node {
+        let node = Node {
             block,
             content,
             rules,
             font,
             size,
-        })
+        };
+        for action in node.actions() {
+            if let ClickAction::Control(control) = action {
+                self.sources.controls.push(control.topic());
+            }
+        }
+        Ok(node)
     }
 }
 

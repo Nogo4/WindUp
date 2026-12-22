@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use serde::Deserialize;
 use serde::de::{self, Deserializer};
 
+use super::click::ClickAction;
 use super::clock::{AnimationConfig, FontConfig};
 use super::validate::{length, non_negative, optional_non_negative, positive, positive_count};
 use super::{Length, Monitors, Position};
@@ -315,10 +316,12 @@ pub struct WidgetConfig {
     pub shadow: Option<Shadow>,
     /// Under the pointer. Missing: no change. Only with an `on_*` action.
     pub hover_background: Option<Paint>,
-    /// A program, file or link opened by a click (`taskmgr`, `ms-settings:about`...).
-    pub on_click: Option<String>,
-    pub on_right_click: Option<String>,
-    pub on_middle_click: Option<String>,
+    pub on_click: Option<ClickAction>,
+    pub on_right_click: Option<ClickAction>,
+    pub on_middle_click: Option<ClickAction>,
+    /// Once per notch of the wheel.
+    pub on_scroll_up: Option<ClickAction>,
+    pub on_scroll_down: Option<ClickAction>,
     pub font: FontConfig,
     pub icon_font: FontConfig,
     /// A bar under the text, filled with the reading's percentage.
@@ -364,6 +367,8 @@ impl Default for WidgetConfig {
             on_click: None,
             on_right_click: None,
             on_middle_click: None,
+            on_scroll_up: None,
+            on_scroll_down: None,
             font: FontConfig::default(),
             icon_font: FontConfig {
                 family: "Segoe Fluent Icons".into(),
@@ -578,6 +583,8 @@ mod tests {
             on_click = "taskmgr"
             on_right_click = "ms-settings:about"
             on_middle_click = "resmon"
+            on_scroll_up = "volume:+2"
+            on_scroll_down = "volume:-2"
             font = { family = "Inter", size = 12, weight = 400 }
             icon_font = { family = "Icons", size = 14, weight = 400 }
             animation = { duration = 0, easing = "linear" }
@@ -601,7 +608,11 @@ mod tests {
             (Length::Fixed(120.0), Length::Fixed(30.0))
         );
         assert_eq!(w.align, Align::Left);
-        assert_eq!(w.on_middle_click.as_deref(), Some("resmon"));
+        assert_eq!(
+            w.on_middle_click,
+            Some(ClickAction::Launch("resmon".into()))
+        );
+        assert!(w.on_scroll_up.is_some() && w.on_scroll_down.is_some());
         assert_eq!(w.icon_font.family, "Icons");
         assert_eq!(w.gauge.as_ref().unwrap().height, 3.0);
         assert_eq!(w.levels[0].from, Some(80.0));

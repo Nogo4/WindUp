@@ -8,7 +8,9 @@ use std::time::Duration;
 use anyhow::anyhow;
 
 use super::{Action, Component, Entrance, Response, Widget, outset};
-use crate::config::{Align, GaugeConfig, Piece, Sides, Style, WidgetConfig, parse_format};
+use crate::config::{
+    Align, ClickAction, GaugeConfig, Piece, Sides, Style, WidgetConfig, parse_format,
+};
 use crate::model::{MouseButton, State, Topic};
 use crate::render::*;
 use reading::{Options, Reading};
@@ -44,9 +46,12 @@ pub struct SystemWidget {
     levels: Vec<Styled>,
     /// In the order of `WidgetKind::states`, `unavailable` last.
     states: Vec<(&'static str, Styled)>,
-    on_click: Option<String>,
-    on_right_click: Option<String>,
-    on_middle_click: Option<String>,
+    on_click: Option<ClickAction>,
+    on_right_click: Option<ClickAction>,
+    on_middle_click: Option<ClickAction>,
+    on_scroll_up: Option<ClickAction>,
+    on_scroll_down: Option<ClickAction>,
+    topics: &'static [Topic],
     reading: Option<Reading>,
     hovered: bool,
 }
@@ -120,6 +125,22 @@ impl SystemWidget {
                 "{name}: unknown state `{state}`, expected one of: {}",
                 known.join(", ")
             ));
+        }
+
+        let mut topics = reading::topics(kind).to_vec();
+        for action in [
+            &config.on_click,
+            &config.on_right_click,
+            &config.on_middle_click,
+            &config.on_scroll_up,
+            &config.on_scroll_down,
+        ] {
+            // A control works only while its source runs.
+            if let Some(ClickAction::Control(control)) = action
+                && !topics.contains(&control.topic())
+            {
+                topics.push(control.topic());
+            }
         }
 
         let align = match config.align {
@@ -217,6 +238,10 @@ impl SystemWidget {
             on_click: config.on_click,
             on_right_click: config.on_right_click,
             on_middle_click: config.on_middle_click,
+            on_scroll_up: config.on_scroll_up,
+            on_scroll_down: config.on_scroll_down,
+            // Built once per widget, like the cards'.
+            topics: Box::leak(topics.into()),
             reading: None,
             hovered: false,
         };
@@ -259,7 +284,15 @@ impl SystemWidget {
     }
 
     fn interactive(&self) -> bool {
-        self.on_click.is_some() || self.on_right_click.is_some() || self.on_middle_click.is_some()
+        [
+            &self.on_click,
+            &self.on_right_click,
+            &self.on_middle_click,
+            &self.on_scroll_up,
+            &self.on_scroll_down,
+        ]
+        .iter()
+        .any(|action| action.is_some())
     }
 }
 
@@ -279,7 +312,7 @@ fn fill(pieces: &[Piece], values: &[(&str, impl AsRef<str>)]) -> String {
 
 impl Widget for SystemWidget {
     fn subscriptions(&self) -> &'static [Topic] {
-        reading::topics(self.options.kind)
+        self.topics
     }
 
     fn natural_size(&self) -> Size {
@@ -410,16 +443,18 @@ impl Widget for SystemWidget {
         };
         let redraw = hovered != self.hovered && self.hover_background.is_some();
         self.hovered = hovered;
-        let launch = match input.kind {
+        let action = match input.kind {
             _ if !inside => None,
             InputKind::Release(MouseButton::Left) => self.on_click.clone(),
             InputKind::Release(MouseButton::Right) => self.on_right_click.clone(),
             InputKind::Release(MouseButton::Middle) => self.on_middle_click.clone(),
+            InputKind::Scroll(Wheel::Up) => self.on_scroll_up.clone(),
+            InputKind::Scroll(Wheel::Down) => self.on_scroll_down.clone(),
             _ => None,
         };
         Response {
             redraw,
-            action: launch.map(Action::Launch),
+            action: action.map(Action::from),
             ..Default::default()
         }
     }
@@ -429,7 +464,7 @@ impl Widget for SystemWidget {
 mod tests {
     use super::*;
     use crate::config::{Length, WidgetKind};
-    use crate::model::{Event, Memory};
+    use crate::model::{Control, Event, Memory, VolumeChange};
 
     /// Every character is 8 DIPs wide.
     struct FixedWidth;
@@ -691,7 +726,7 @@ mod tests {
     #[test]
     fn clicks_launch_what_is_configured() {
         let mut w = widget(WidgetConfig {
-            on_click: Some("taskmgr".into()),
+            on_click: Some(ClickAction::Launch("taskmgr".into())),
             ..Default::default()
         });
         assert!(w.interactive());
@@ -711,10 +746,35 @@ mod tests {
         assert!(!widget(WidgetConfig::default()).interactive());
     }
 
+    fn control(text: &str) -> Option<ClickAction> {
+        let text = format!("[[widgets]]\non_click = \"{text}\"");
+        crate::config::load::parse(&text).config.widgets[0]
+            .on_click
+            .clone()
+    }
+
+    #[test]
+    fn the_wheel_controls_what_is_configured() {
+        let mut w = widget(WidgetConfig {
+            on_scroll_up: control("volume:+5"),
+            ..Default::default()
+        });
+        assert!(w.interactive());
+        // The cpu widget does not need the sound source, its control does.
+        assert!(w.subscriptions().contains(&Topic::Audio));
+        let mut scroll = |wheel| {
+            let input = LayerInput::at(InputKind::Scroll(wheel), 1.0, 1.0);
+            w.pointer(input).action
+        };
+        let louder = Control::Volume(VolumeChange::By(5));
+        assert_eq!(scroll(Wheel::Up), Some(Action::Control(louder)));
+        assert_eq!(scroll(Wheel::Down), None);
+    }
+
     #[test]
     fn hover_changes_the_background() {
         let mut w = widget(WidgetConfig {
-            on_click: Some("taskmgr".into()),
+            on_click: Some(ClickAction::Launch("taskmgr".into())),
             hover_background: Some(RED.into()),
             ..Default::default()
         });

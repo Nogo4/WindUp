@@ -7,6 +7,7 @@ use serde::Deserialize;
 use serde::de::{self, Deserializer};
 
 use super::bar::FontOverride;
+use super::click::ClickAction;
 use super::clock::AnimationConfig;
 use super::validate::{
     non_negative, optional_non_negative, optional_positive, positive, positive_count, sides,
@@ -176,9 +177,12 @@ macro_rules! block_config {
             #[serde(deserialize_with = "positive")]
             pub sweep: f32,
 
-            pub on_click: Option<String>,
-            pub on_right_click: Option<String>,
-            pub on_middle_click: Option<String>,
+            pub on_click: Option<ClickAction>,
+            pub on_right_click: Option<ClickAction>,
+            pub on_middle_click: Option<ClickAction>,
+            /// Once per notch of the wheel.
+            pub on_scroll_up: Option<ClickAction>,
+            pub on_scroll_down: Option<ClickAction>,
             pub when: Vec<When>,
             $(
                 $(#[$field_meta])*
@@ -220,6 +224,8 @@ macro_rules! block_config {
                     on_click: None,
                     on_right_click: None,
                     on_middle_click: None,
+                    on_scroll_up: None,
+                    on_scroll_down: None,
                     when: Vec::new(),
                     $($field: $default,)*
                 }
@@ -293,6 +299,8 @@ impl CardConfig {
             on_click: c.on_click,
             on_right_click: c.on_right_click,
             on_middle_click: c.on_middle_click,
+            on_scroll_up: c.on_scroll_up,
+            on_scroll_down: c.on_scroll_down,
             when: c.when,
         }
     }
