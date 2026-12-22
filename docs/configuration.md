@@ -130,6 +130,35 @@ otherwise, `animation` is how the element slides in when it appears: 250 ms with
 the Run dialog would, but without command-line arguments: `"taskmgr"`, `"C:\\Users"`,
 `"https://example.com"`, `"ms-settings:sound"`.
 
+`on_scroll_up` and `on_scroll_down` do the same for each notch of the mouse wheel.
+
+All of them can also control the sound and the media player:
+
+| Action | Effect |
+|---|---|
+| `"volume:mute"` | Mutes, or brings the sound back |
+| `"volume:+5"`, `"volume:-5"` | Changes the volume by that many percent |
+| `"volume:50"` | Sets the volume, from 0 to 100 |
+| `"media:play-pause"` | Pauses, or plays again |
+| `"media:next"`, `"media:previous"` | Changes track |
+| `"media:stop"` | Stops |
+| `"media:+10"`, `"media:-10"` | Moves in the track by that many seconds |
+
+The volume is that of the default output device. The media player is the one Windows shows first in
+its media panel; some players ignore some of these actions.
+
+These actions work in any widget or card. A volume widget that reacts to the wheel, a click and a
+drag of its [gauge](#gauge):
+
+```toml
+[[widgets]]
+kind = "volume"
+gauge = { height = 6, drag = true }
+on_click = "volume:mute"
+on_scroll_up = "volume:+5"
+on_scroll_down = "volume:-5"
+```
+
 ## Themes
 
 ### Variables
@@ -415,7 +444,7 @@ foreground = "#6c7086"
 | `border_width` | `1` | Border thickness |
 | `shadow` | none | [Shadow](#shadows) |
 | `hover_background` | none | Paint under the pointer. Needs a click action. |
-| `on_click`, `on_right_click`, `on_middle_click` | none | [Click actions](#click-actions) |
+| `on_click`, `on_right_click`, `on_middle_click`, `on_scroll_up`, `on_scroll_down` | none | [Click actions](#click-actions) |
 | `font` | Segoe UI, 15, 600 | [Font](#fonts) |
 | `icon_font` | Segoe Fluent Icons, 15, 600 | [Font](#fonts) |
 | `animation` | 250 ms | [Animation](#animations) |
@@ -434,6 +463,7 @@ Widgets also accept the [keys that change how readings are written](#how-reading
 | `radius` | `2` | [Corners](#corners) |
 | `track` | `"#ffffff26"` | Paint of the empty part |
 | `fill` | `"#89b4fa"` | Paint of the filled part |
+| `drag` | `false` | Lets the mouse move the gauge, for `volume` (sets the volume) and `media` (moves in the track) |
 
 ### Levels and states
 
@@ -582,7 +612,7 @@ number (`"time.second"`). For a disk, add the letter of the drive; without one, 
 | `shadow` | none | [Shadow](#shadows) |
 | `foreground` | from the block around it | Paint of the text |
 | `font` | from the block around it | [Font](#fonts). Segoe UI, 15, 600 at first. |
-| `on_click`, `on_right_click`, `on_middle_click` | none | [Click actions](#click-actions) |
+| `on_click`, `on_right_click`, `on_middle_click`, `on_scroll_up`, `on_scroll_down` | none | [Click actions](#click-actions) |
 | `when` | none | [Conditions](#conditions) |
 
 | For blocks with `children` | Default | Meaning |
@@ -600,6 +630,7 @@ number (`"time.second"`). For a disk, add the letter of the drive; without one, 
 | `track` | `"#ffffff26"` | Gauge and ring: paint of the empty part |
 | `fill` | `"#89b4fa"` | Gauge and ring: paint of the filled part |
 | `vertical` | `false` | Gauge: fills upwards |
+| `drag` | `false` | Gauge of `volume` or `media`: the mouse can move it |
 | `thickness` | `6` | Ring: thickness of the line |
 | `start` | `0` | Ring: where it starts, in degrees clockwise from the top |
 | `sweep` | `360` | Ring: how far it goes, in degrees |
@@ -609,6 +640,40 @@ number (`"time.second"`). For a disk, add the letter of the drive; without one, 
 A `[[cards]]` entry accepts the keys above, plus `name` (used in the logs), `monitors`,
 `position` (`"top-left"` by default), `margin` (`12`), `offset`, `animation`, and the
 [keys that change how readings are written](#how-readings-are-written).
+
+### Buttons
+
+A block with a [click action](#click-actions) is a button. This card controls the media player:
+
+```toml
+[[cards]]
+name = "player"
+position = "bottom-right"
+layout = "column"
+padding = 14
+gap = 10
+background = "#1e1e2ee6"
+radius = 16
+
+[[cards.children]]
+text = "{media.title}"
+
+[[cards.children]]
+gauge = "media"
+width = "fill"
+height = 6
+radius = 3
+drag = true
+
+[[cards.children]]
+gap = 18
+font = { family = "Segoe Fluent Icons", size = 18, weight = 400 }
+children = [
+    { text = "\uE892", on_click = "media:previous", when = [{ is = "hover", foreground = "#89b4fa" }] },
+    { text = "\uE768", on_click = "media:play-pause", when = [{ is = "media.playing", text = "\uE769" }, { is = "hover", foreground = "#89b4fa" }] },
+    { text = "\uE893", on_click = "media:next", when = [{ is = "hover", foreground = "#89b4fa" }] },
+]
+```
 
 ### Conditions
 
