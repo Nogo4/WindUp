@@ -2,6 +2,7 @@ use super::*;
 use crate::config::{BlockConfig, load};
 use crate::model::{Event, Image, ImageStore, LocalTime, MediaSession, MediaSessionId, Memory};
 use crate::model::{PlaybackStatus, Volume};
+use crate::render::dcomp::snapshot::Snapshot;
 
 /// Every character is 8 DIPs wide.
 struct FixedWidth;
@@ -379,4 +380,195 @@ fn a_card_passes_every_block_key_on() {
         ..Default::default()
     };
     assert_eq!(config.block(), expected);
+}
+
+/// Draws what a config shows with made-up readings, to look at it. Run by hand:
+/// `WINDUP_CONFIG=windup.toml WINDUP_SNAPSHOT=out.bmp cargo test snapshot -- --ignored`
+#[test]
+#[ignore]
+fn snapshot() {
+    use crate::components::widgets::SystemWidget;
+    use crate::components::{bar::Bar, clock::Clock, notifications::Notifications};
+    use crate::model::*;
+
+    let path = std::path::PathBuf::from(std::env::var("WINDUP_CONFIG").unwrap());
+    let loaded = load::load(&path).unwrap().unwrap();
+    assert!(loaded.errors.is_empty(), "{:#?}", loaded.errors);
+    let config = loaded.config;
+    let images = ImageStore::default();
+    let canvas = Snapshot::new(images.clone()).unwrap();
+    let (width, height) = (1707, 1067);
+
+    let cover = std::env::var("WINDUP_COVER").ok().map(|cover| {
+        images.add(Image {
+            bytes: std::fs::read(cover).unwrap().into(),
+            format: String::new(),
+        })
+    });
+    let app = |name: &str| AppId {
+        aumid: Some(name.into()),
+        ..Default::default()
+    };
+    let names = ["Explorer", "Discord", "Chrome", "Spotify", "Code"];
+    let session = MediaSession {
+        id: MediaSessionId(1),
+        app: "Spotify.exe".into(),
+        title: "Midnight City".into(),
+        artist: "M83".into(),
+        album: String::new(),
+        status: PlaybackStatus::Playing,
+        timeline: Some(Timeline {
+            position: Duration::from_secs(100),
+            length: Duration::from_secs(240),
+            updated: std::time::SystemTime::UNIX_EPOCH,
+        }),
+        cover,
+    };
+    let number =
+        |name: &str, default| std::env::var(name).map_or(default, |value| value.parse().unwrap());
+    let pixel = |name: &str| std::env::var(name).map_or(-1.0, |v| v.parse::<f32>().unwrap());
+    let bounds = PixelRect {
+        left: 0,
+        top: 0,
+        right: width,
+        bottom: height,
+    };
+    let monitor = Monitor {
+        name: "1".into(),
+        bounds,
+        work_area: bounds,
+        dpi: 96,
+        primary: true,
+    };
+    let mut state = state(&[
+        Event::Cpu(number("WINDUP_CPU", 72)),
+        Event::Memory(Memory {
+            used_mib: 19_000,
+            total_mib: 32_000,
+        }),
+        Event::Disks(vec![Disk {
+            letter: 'C',
+            free_mib: 200_000,
+            total_mib: 900_000,
+        }]),
+        Event::Volume(Volume {
+            level: 45,
+            muted: number("WINDUP_MUTED", 0) == 1,
+        }),
+        Event::NetworkConnection(Some(Connection {
+            kind: ConnectionKind::Ethernet,
+            name: "Réseau 2".into(),
+            access: Access::Internet,
+        })),
+        Event::Network(Throughput {
+            received: 3_400_000,
+            sent: 120_000,
+        }),
+        Event::Tick(LocalTime {
+            hour: 21,
+            minute: 37,
+            second: 48,
+            year: 2026,
+            month: 12,
+            day: 22,
+            weekday: 2,
+        }),
+        Event::MediaSession(session),
+        Event::MediaCurrent(Some(MediaSessionId(1))),
+        Event::Workspaces(
+            (1..=4)
+                .map(|number| WorkspaceInfo {
+                    monitor: "1".into(),
+                    number,
+                    shown: number == 1,
+                    focused: number == 1,
+                    urgent: number == 3,
+                    windows: 1,
+                })
+                .collect(),
+        ),
+        Event::Pins(
+            names
+                .map(|name| Pin {
+                    name: name.into(),
+                    launch: name.into(),
+                    app: app(name),
+                    icon: None,
+                })
+                .into(),
+        ),
+        Event::Tasks(vec![Task {
+            window: WindowId(1),
+            title: "Discord".into(),
+            app: app("Discord"),
+            app_name: "Discord".into(),
+            icon: None,
+        }]),
+        Event::WindowFocused(WindowInfo {
+            id: WindowId(1),
+            title: "Discord".into(),
+            class: String::new(),
+        }),
+        Event::Notifications(Vec::new()),
+    ]);
+    let toast = Event::Notifications(vec![Notification {
+        id: NotificationId(1),
+        app: "Discord".into(),
+        title: "Léa".into(),
+        body: "On se retrouve à 22 h ?".into(),
+    }]);
+
+    let screen = Rect {
+        x: 0.0,
+        y: 0.0,
+        width: width as f32,
+        height: height as f32,
+    };
+    let mut shown = Vec::new();
+    if let Some(bar) = config.bar {
+        shown.push(Bar::component(bar, screen, &monitor));
+    }
+    if let Some(clock) = config.clock {
+        shown.push(Clock::component(clock, &canvas).unwrap());
+    }
+    if let Some(notifications) = config.notifications {
+        shown.push(Notifications::component(notifications, &canvas).unwrap());
+    }
+    for (i, widget) in config.widgets.into_iter().enumerate() {
+        shown.push(SystemWidget::component(widget, i, &canvas).unwrap());
+    }
+    let folder = path.parent().unwrap();
+    for (i, card) in config.cards.into_iter().enumerate() {
+        let mut picture = |file: &str| {
+            Ok(images.add(Image {
+                bytes: std::fs::read(folder.join(file))?.into(),
+                format: String::new(),
+            }))
+        };
+        shown.push(Card::component(card, i, &canvas, &mut picture).unwrap());
+    }
+
+    let mut scene = Scene::new();
+    // Where the pointer rests, to see what `hover` does.
+    let pointer = (pixel("WINDUP_X"), pixel("WINDUP_Y"));
+    // A notification only shows when it arrives after the component has started.
+    for component in &mut shown {
+        component.update(&state);
+    }
+    state.apply(&toast);
+    for mut component in shown {
+        component.update(&state);
+        let bounds = component.bounds(screen);
+        if bounds.contains(pointer.0, pointer.1) {
+            let (x, y) = (pointer.0 - bounds.x, pointer.1 - bounds.y);
+            component.pointer(LayerInput::at(InputKind::Move, x, y));
+        }
+        for command in component.render().into_commands() {
+            scene = scene.command(command.offset(bounds.x, bounds.y));
+        }
+    }
+    let out = std::env::var("WINDUP_SNAPSHOT").unwrap();
+    let background = Color::rgba(0x4a, 0x56, 0x78, 1.0);
+    let size = (width as u32, height as u32);
+    canvas.save(&scene, size, background, out.as_ref()).unwrap();
 }

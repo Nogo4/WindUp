@@ -52,7 +52,7 @@ pub fn scene(
 }
 
 /// Draws `scene` with a context that is already drawing, whatever its target.
-fn commands(
+pub fn commands(
     dc: &ID2D1DeviceContext,
     dwrite: &IDWriteFactory,
     images: &Images,
@@ -469,5 +469,80 @@ fn d2d_rect(r: Rect) -> D2D_RECT_F {
         top: r.y,
         right: r.x + r.width,
         bottom: r.y + r.height,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use windows::Win32::Graphics::Dxgi::Common::*;
+
+    use super::*;
+    use crate::model::ImageStore;
+    use crate::render::{Stop, Stops, TextAlign, TextStyle};
+
+    /// Draws one of everything on a surface as layers have, which no window shows. Needs a
+    /// graphics card: run by hand with `--ignored`.
+    #[test]
+    #[ignore]
+    fn a_composition_surface_takes_every_command() {
+        let devices = super::super::device::create().unwrap();
+        let surface = unsafe {
+            devices.composition.CreateSurface(
+                150,
+                150,
+                DXGI_FORMAT_B8G8R8A8_UNORM,
+                DXGI_ALPHA_MODE_PREMULTIPLIED,
+            )
+        }
+        .unwrap();
+        let rect = Rect {
+            x: 20.0,
+            y: 20.0,
+            width: 60.0,
+            height: 60.0,
+        };
+        let stop = |at| Stop {
+            at,
+            color: Color::rgba(255, 0, 0, at),
+        };
+        let paint = Paint::Linear {
+            angle: 45.0,
+            stops: Stops::new(&[stop(0.0), stop(1.0)]).unwrap(),
+        };
+        let corners = Corners {
+            top_left: 9.0,
+            ..Corners::default()
+        };
+        let shadow = Shadow {
+            color: Color::rgba(0, 0, 0, 1.0),
+            blur: 30.0,
+            x: 0.0,
+            y: 4.0,
+            spread: 2.0,
+        };
+        let style = TextStyle {
+            family: "Segoe UI".into(),
+            size: 14.0,
+            weight: 400,
+            align: TextAlign::Center,
+        };
+        let all = Scene::new()
+            .shadow(rect, corners, Some(shadow))
+            .rounded_rect(rect, corners, paint)
+            .rounded_rect_outline(rect, corners, paint, 2.0)
+            .command(DrawCommand::Arc {
+                rect,
+                start: 0.0,
+                sweep: 200.0,
+                width: 4.0,
+                paint,
+            })
+            .text("text", rect, style, paint);
+        let images = Images::new(ImageStore::default()).unwrap();
+        // Twice: a layer is drawn again and again on the same surface.
+        for _ in 0..2 {
+            scene(&surface, (150, 150), &devices.dwrite, &images, 1.5, &all).unwrap();
+        }
+        unsafe { devices.composition.Commit() }.unwrap();
     }
 }

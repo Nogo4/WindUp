@@ -5,6 +5,8 @@ mod draw;
 mod frames;
 mod image;
 mod layer;
+#[cfg(test)]
+pub mod snapshot;
 mod text;
 mod window;
 

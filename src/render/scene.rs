@@ -177,3 +177,18 @@ impl Scene {
         &self.commands
     }
 }
+
+#[cfg(test)]
+impl DrawCommand {
+    /// The same command further right and down.
+    pub fn offset(mut self, dx: f32, dy: f32) -> Self {
+        let (Self::RoundedRect { rect, .. }
+        | Self::Text { rect, .. }
+        | Self::RoundedRectOutline { rect, .. }
+        | Self::Shadow { rect, .. }
+        | Self::Arc { rect, .. }
+        | Self::Image { rect, .. }) = &mut self;
+        *rect = rect.offset(dx, dy);
+        self
+    }
+}
