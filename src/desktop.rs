@@ -1,4 +1,5 @@
-//! What is shown on which monitor: mounts every component of the config on its monitors.
+//! What is shown on which monitor: mounts every component of the config on its monitors, and
+//! does it again when monitors are plugged in, unplugged, moved or scaled.
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -18,6 +19,7 @@ use crate::config::{
 };
 use crate::model::{Event, Image, ImageId, ImageStore, Monitor, Topic};
 use crate::platform::appbar::AppBar;
+use crate::platform::display;
 use crate::render::{Backend, Screen};
 
 pub struct Desktop {
@@ -52,8 +54,11 @@ impl Desktop {
         }
     }
 
-    /// Puts every component on its monitors.
+    /// Puts every component on its monitors, in place of what was there.
     pub fn show(&mut self, monitors: Vec<Monitor>, app: &mut App) {
+        app.unmount_all();
+        // Before asking for room again: two bars on one edge would push each other.
+        self.app_bars.clear();
         self.monitors = monitors;
         for (number, monitor) in (1..).zip(self.monitors.clone()) {
             log::info!(
@@ -93,13 +98,25 @@ impl Desktop {
         }
     }
 
-    pub fn on_event(&self, event: &Event) {
+    /// Shows everything again when the monitors are no longer the same.
+    pub fn on_event(&mut self, event: &Event, app: &mut App) {
         for app_bar in &self.app_bars {
             app_bar.on_event(event);
         }
+        let Event::Displays(monitors) = event else {
+            return;
+        };
+        let mut monitors = monitors.clone();
+        display::sort_left_to_right(&mut monitors);
+        // None at all is a passing state (the screens go to sleep, the session is locked).
+        if !monitors.is_empty() && !same_layout(&self.monitors, &monitors) {
+            log::info!("the monitors changed");
+            self.show(monitors, app);
+        }
     }
 
-    /// What the components need, those of monitors not plugged in included.
+    /// What the components need, those of monitors not plugged in yet included: sources are
+    /// only started once.
     pub fn topics(&mut self, app: &App) -> HashSet<Topic> {
         let mut topics = app.topics();
         // Any monitor does: which topics a component needs does not depend on it.
@@ -116,6 +133,7 @@ impl Desktop {
         for component in self.floating(app.backend(), nowhere) {
             topics.extend(component.subscriptions());
         }
+        topics.insert(Topic::Displays);
         if self.bar_is(BarConfig::reserves) {
             // Explorer restarting.
             topics.insert(Topic::Session);
@@ -176,8 +194,15 @@ fn mount(app: &mut App, component: Component, screen: Screen) {
     }
 }
 
+/// Whether nothing that places or draws components differs. Work areas do not count: they
+/// change with the room the bars themselves ask for.
+fn same_layout(a: &[Monitor], b: &[Monitor]) -> bool {
+    let key = |m: &Monitor| (m.name.clone(), m.bounds, m.dpi, m.primary);
+    a.iter().map(key).eq(b.iter().map(key))
+}
+
 /// The pictures of the cards. Each stays in the store as long as WindUp runs: a card shown on
-/// several monitors reads its file once.
+/// several monitors, or again after a change, reads its file once.
 struct Pictures {
     folder: PathBuf,
     images: ImageStore,
@@ -220,6 +245,21 @@ mod tests {
             dpi,
             primary: left == 0,
         }
+    }
+
+    #[test]
+    fn room_kept_for_a_bar_is_no_change_of_monitors() {
+        let before = [monitor(0, 96), monitor(1920, 96)];
+        let mut after = before.clone();
+        after[0].work_area.top = 40;
+        assert!(same_layout(&before, &after));
+        // Unplugged, scaled, no longer the primary one.
+        assert!(!same_layout(&before, &before[..1]));
+        after[1].dpi = 144;
+        assert!(!same_layout(&before, &after));
+        let mut after = before.clone();
+        after[0].primary = false;
+        assert!(!same_layout(&before, &after));
     }
 
     #[test]

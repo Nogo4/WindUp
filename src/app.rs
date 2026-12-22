@@ -84,6 +84,17 @@ impl App {
         Ok(())
     }
 
+    /// Takes everything off the screens, to mount it again elsewhere. What is known about the
+    /// system stays.
+    pub fn unmount_all(&mut self) {
+        self.close_menu();
+        self.hide_tooltip();
+        for mounted in std::mem::take(&mut self.mounted) {
+            self.backend.remove_layer(mounted.layer);
+        }
+        self.commit(true);
+    }
+
     /// The union of what mounted components need: only these sources get started.
     pub fn topics(&self) -> HashSet<Topic> {
         self.mounted
@@ -548,6 +559,22 @@ mod tests {
         let widths: Vec<f32> = resizes.borrow().iter().map(|r| r.width).collect();
         // Empty, then one digit (5 and 6 alike), then two.
         assert_eq!(widths, [10.0, 20.0]);
+    }
+
+    #[test]
+    fn a_component_mounted_again_shows_what_is_known() {
+        let resizes = Rc::new(RefCell::new(Vec::new()));
+        let backend = FakeBackend {
+            resizes: resizes.clone(),
+            ..FakeBackend::default()
+        };
+        let mut app = App::new(Box::new(backend));
+        app.mount(minutes(), SCREEN).unwrap();
+        app.handle(tick(10, 0));
+        app.unmount_all();
+        assert!(app.topics().is_empty());
+        app.mount(minutes(), SCREEN).unwrap();
+        assert_eq!(app.mounted[0].bounds.width, 20.0, "two digits at once");
     }
 
     #[test]

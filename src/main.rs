@@ -132,7 +132,7 @@ fn main() -> anyhow::Result<()> {
             if let Some(workspaces) = &mut workspaces {
                 workspaces.on_event(&event);
             }
-            desktop.on_event(&event);
+            desktop.on_event(&event, &mut app);
             if let Event::Shortcut(shortcut) = &event {
                 run_binds(&config.binds, *shortcut, workspaces.as_mut(), &mut app);
             }

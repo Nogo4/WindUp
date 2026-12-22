@@ -138,8 +138,8 @@ impl Bar {
                 edge: config.edge,
             },
             slots,
-            // Built once per bar, which lives as long as WindUp: leaking it is how the bar
-            // gets the `'static` list every widget hands out.
+            // Built once per bar, which lives until the monitors change: leaking these few
+            // bytes is how the bar gets the `'static` list every widget hands out.
             topics: Box::leak(topics.into_iter().collect()),
             hovered: None,
         };

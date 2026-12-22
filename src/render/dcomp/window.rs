@@ -180,8 +180,8 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM)
         // A click on a WS_EX_NOACTIVATE window can still activate it on some paths: refuse.
         // Popups are meant to be activated.
         WM_MOUSEACTIVATE if !is_popup(hwnd) => return LRESULT(MA_NOACTIVATE as isize),
-        // The monitor changed scale: the default is to resize the window, whose layer keeps
-        // its own scale.
+        // The monitor changed scale: the default is to resize the window, but the layers are
+        // created again for the new scale.
         WM_DPICHANGED => return LRESULT(0),
         WM_MOUSEMOVE => {
             track_leave(hwnd);
