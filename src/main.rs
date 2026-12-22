@@ -24,7 +24,7 @@ use platform::appbar::AppBar;
 use platform::taskbar::Taskbar;
 use platform::workspaces::WorkspaceManager;
 use platform::{display, message_loop};
-use render::Rect;
+use render::Screen;
 use render::dcomp::DCompBackend;
 use sources::{Sources, SwallowedShortcuts};
 
@@ -53,11 +53,10 @@ fn main() -> anyhow::Result<()> {
     };
 
     display::init_dpi_awareness();
-    let scale = display::system_scale();
-    let screen = display::primary_screen(scale);
+    let screen = display::primary_screen();
 
     let images = ImageStore::default();
-    let mut app = App::new(Box::new(DCompBackend::new(scale, images.clone())?));
+    let mut app = App::new(Box::new(DCompBackend::new(images.clone())?));
     // Dropped when `main` returns, like the taskbar: the room is given back.
     let mut app_bars = Vec::new();
     // Bars that go away when a window covers them need to know where the windows are.
@@ -68,17 +67,12 @@ fn main() -> anyhow::Result<()> {
     let mut areas = Vec::new();
     if let Some(bar) = config.bar {
         for monitor in bar_monitors(&bar.monitors) {
-            let area = Rect {
-                x: monitor.bounds.left as f32 / scale,
-                y: monitor.bounds.top as f32 / scale,
-                width: (monitor.bounds.right - monitor.bounds.left) as f32 / scale,
-                height: (monitor.bounds.bottom - monitor.bounds.top) as f32 / scale,
-            };
-            app.mount(Bar::component(bar.clone(), area, &monitor), area)?;
+            let area = Screen::of(&monitor);
+            app.mount(Bar::component(bar.clone(), area.bounds, &monitor), area)?;
             if bar.reserve && bar.autohide.mode != config::HideMode::Never {
                 log::warn!("bar: `reserve` is ignored with `autohide`");
             } else if bar.reserve {
-                let thickness = (bar.reserved() * scale).round() as i32;
+                let thickness = (bar.reserved() * area.scale).round() as i32;
                 // Without it the bar still shows, over the windows.
                 match AppBar::reserve(monitor.bounds, bar.edge, thickness) {
                     Ok(app_bar) => app_bars.push(app_bar),

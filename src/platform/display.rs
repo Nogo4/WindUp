@@ -1,5 +1,5 @@
-//! Screen information. `primary_screen` and `system_scale` are temporary: components only use
-//! the primary monitor at the system scale until they follow the `Displays` events.
+//! Screen information. `primary_screen` is temporary: most components only use the primary
+//! monitor until they follow the `Displays` events.
 
 use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT};
 use windows::Win32::Graphics::Gdi::{
@@ -7,16 +7,14 @@ use windows::Win32::Graphics::Gdi::{
     MONITORINFOEXW, MonitorFromPoint, MonitorFromWindow,
 };
 use windows::Win32::UI::HiDpi::{
-    DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForMonitor, GetDpiForSystem,
-    MDT_EFFECTIVE_DPI, SetProcessDpiAwarenessContext,
+    DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForMonitor, MDT_EFFECTIVE_DPI,
+    SetProcessDpiAwarenessContext,
 };
-use windows::Win32::UI::WindowsAndMessaging::{
-    GetCursorPos, GetSystemMetrics, MONITORINFOF_PRIMARY, SM_CXSCREEN, SM_CYSCREEN, SetCursorPos,
-};
+use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, MONITORINFOF_PRIMARY, SetCursorPos};
 use windows::core::BOOL;
 
 use crate::model::{Monitor, PixelRect};
-use crate::render::Rect;
+use crate::render::{Rect, Screen};
 
 /// Without this, Windows virtualizes coordinates on scaled screens and stretches our output,
 /// which makes it blurry. Must run before any window is created.
@@ -28,20 +26,16 @@ pub fn init_dpi_awareness() {
     }
 }
 
-/// Physical pixels per DIP.
-pub fn system_scale() -> f32 {
-    unsafe { GetDpiForSystem() as f32 / 96.0 }
-}
-
-/// The primary monitor, in DIPs.
-pub fn primary_screen(scale: f32) -> Rect {
-    let (width, height) = unsafe { (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)) };
-    Rect {
-        x: 0.0,
-        y: 0.0,
-        width: width as f32 / scale,
-        height: height as f32 / scale,
-    }
+/// The primary monitor.
+pub fn primary_screen() -> Screen {
+    let monitor = monitors().into_iter().find(|m| m.primary);
+    monitor.map_or_else(
+        || Screen {
+            bounds: Rect::default(),
+            scale: 1.0,
+        },
+        |monitor| Screen::of(&monitor),
+    )
 }
 
 /// Every monitor, left to right (then top to bottom): the order `1`, `2`… of the config.

@@ -24,8 +24,6 @@ use crate::model::ImageStore;
 use layer::Layer;
 
 pub struct DCompBackend {
-    /// Physical pixels per DIP.
-    scale: f32,
     composition: IDCompositionDesktopDevice,
     dwrite: IDWriteFactory,
     images: image::Images,
@@ -34,11 +32,10 @@ pub struct DCompBackend {
 }
 
 impl DCompBackend {
-    pub fn new(scale: f32, images: ImageStore) -> anyhow::Result<Self> {
+    pub fn new(images: ImageStore) -> anyhow::Result<Self> {
         let devices = device::create()?;
         let images = image::Images::new(images)?;
         Ok(Self {
-            scale,
             composition: devices.composition,
             dwrite: devices.dwrite,
             images,
@@ -52,21 +49,16 @@ impl DCompBackend {
             .and_then(Option::as_ref)
             .with_context(|| format!("unknown layer {id:?}"))
     }
-
-    fn px(&self, dips: f32) -> i32 {
-        (dips * self.scale).round() as i32
-    }
 }
 
 impl Backend for DCompBackend {
-    fn create_layer(&mut self, bounds: Rect, kind: LayerKind) -> anyhow::Result<LayerId> {
-        let pixels = (
-            self.px(bounds.x),
-            self.px(bounds.y),
-            self.px(bounds.width),
-            self.px(bounds.height),
-        );
-        let layer = Layer::create(&self.composition, pixels, kind)?;
+    fn create_layer(
+        &mut self,
+        bounds: Rect,
+        scale: f32,
+        kind: LayerKind,
+    ) -> anyhow::Result<LayerId> {
+        let layer = Layer::create(&self.composition, bounds, scale, kind)?;
         match self.layers.iter().position(Option::is_none) {
             Some(hole) => {
                 self.layers[hole] = Some(layer);
@@ -80,18 +72,12 @@ impl Backend for DCompBackend {
     }
 
     fn resize_layer(&mut self, id: LayerId, bounds: Rect) -> anyhow::Result<()> {
-        let pixels = (
-            self.px(bounds.x),
-            self.px(bounds.y),
-            self.px(bounds.width),
-            self.px(bounds.height),
-        );
         let layer = self
             .layers
             .get_mut(id.0)
             .and_then(Option::as_mut)
             .with_context(|| format!("unknown layer {id:?}"))?;
-        layer.place(&self.composition, pixels)
+        layer.place(&self.composition, bounds)
     }
 
     fn remove_layer(&mut self, id: LayerId) {
@@ -125,7 +111,7 @@ impl Backend for DCompBackend {
             layer.size,
             &self.dwrite,
             &self.images,
-            self.scale,
+            layer.scale,
             scene,
         )
     }
@@ -134,7 +120,7 @@ impl Backend for DCompBackend {
         let layer = self.layer(id)?;
         // DirectComposition offsets are in pixels. The curve is expressed in seconds:
         // value(t) = from + Δ·(c0 + c1·u + c2·u² + c3·u³), u = t / T, expanded in powers of t.
-        let (from, to) = (animation.from * self.scale, animation.to * self.scale);
+        let (from, to) = (animation.from * layer.scale, animation.to * layer.scale);
         // The curve divides by the duration: an instant change is a plain value.
         if animation.duration.is_zero() {
             unsafe {
@@ -175,14 +161,14 @@ impl Backend for DCompBackend {
         window::take_input()
             .into_iter()
             .filter_map(|raw| {
-                let index = self
-                    .layers
-                    .iter()
-                    .position(|layer| layer.as_ref().is_some_and(|l| l.hwnd == raw.hwnd))?;
+                let (index, layer) = self.layers.iter().enumerate().find_map(|(i, layer)| {
+                    let layer = layer.as_ref().filter(|l| l.hwnd == raw.hwnd)?;
+                    Some((i, layer))
+                })?;
                 let input = LayerInput {
                     kind: raw.kind,
-                    x: raw.x as f32 / self.scale,
-                    y: raw.y as f32 / self.scale,
+                    x: raw.x as f32 / layer.scale,
+                    y: raw.y as f32 / layer.scale,
                     shift: raw.shift,
                     ctrl: raw.ctrl,
                 };

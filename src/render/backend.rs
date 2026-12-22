@@ -19,9 +19,15 @@ pub enum LayerKind {
 }
 
 pub trait Backend: TextMeasurer {
-    /// Creates a layer covering `bounds`, in screen DIPs.
-    fn create_layer(&mut self, bounds: Rect, kind: LayerKind) -> anyhow::Result<LayerId>;
-    /// Moves the layer to `bounds`, in screen DIPs, resizing it if needed. What it showed may be
+    /// Creates a layer covering `bounds`, in the DIPs of its monitor: `scale` physical pixels
+    /// each, for as long as the layer lives.
+    fn create_layer(
+        &mut self,
+        bounds: Rect,
+        scale: f32,
+        kind: LayerKind,
+    ) -> anyhow::Result<LayerId>;
+    /// Moves the layer to `bounds`, in the same DIPs, resizing it if needed. What it showed may be
     /// lost: draw it again before the next commit.
     fn resize_layer(&mut self, layer: LayerId, bounds: Rect) -> anyhow::Result<()>;
     /// Takes the layer off the screen. Its id may be given to a new layer.

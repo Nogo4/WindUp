@@ -5,16 +5,16 @@ use crate::components::popup::{self, MenuView, TooltipView};
 use crate::components::{Action, Component, MenuRequest, Tip, TooltipRequest};
 use crate::model::{Event, State, Topic};
 use crate::render::{
-    Animation, Backend, InputKind, LayerId, LayerKind, Rect, Scene, Size, TextStyle,
+    Animation, Backend, InputKind, LayerId, LayerKind, Rect, Scene, Screen, Size, TextStyle,
 };
 
 struct Mounted {
     component: Component,
     layer: LayerId,
-    /// Where its layer is, in screen DIPs.
+    /// Where its layer is, in the DIPs of its monitor.
     bounds: Rect,
-    /// The monitor it is on, in DIPs: its popups stay within it.
-    screen: Rect,
+    /// The monitor it is on: its popups stay within it.
+    screen: Screen,
     /// Put away, as last told to the backend.
     hidden: bool,
     /// The last slide given to the backend and when: where the layer is during it, to start
@@ -36,8 +36,6 @@ pub struct App {
     state: State,
     backend: Box<dyn Backend>,
     mounted: Vec<Mounted>,
-    /// The monitor of the component whose popup opens, in DIPs: popups stay within it.
-    screen: Rect,
     menu: Option<Shown<MenuView>>,
     tooltip: Option<Shown<TooltipView>>,
 }
@@ -48,7 +46,6 @@ impl App {
             state: State::default(),
             backend,
             mounted: Vec::new(),
-            screen: Rect::default(),
             menu: None,
             tooltip: None,
         }
@@ -58,17 +55,16 @@ impl App {
         &*self.backend
     }
 
-    pub fn mount(&mut self, mut component: Component, screen: Rect) -> anyhow::Result<()> {
-        self.screen = screen;
+    pub fn mount(&mut self, mut component: Component, screen: Screen) -> anyhow::Result<()> {
         // A component created after the first events shows the current values right away.
         component.update(&self.state);
-        let bounds = component.bounds(screen);
+        let bounds = component.bounds(screen.bounds);
         let kind = if component.interactive() {
             LayerKind::Interactive
         } else {
             LayerKind::Passive
         };
-        let layer = self.backend.create_layer(bounds, kind)?;
+        let layer = self.backend.create_layer(bounds, screen.scale, kind)?;
         self.backend.draw(layer, &component.render())?;
         let entrance = component.entrance();
         if let Some(animation) = &entrance {
@@ -128,8 +124,6 @@ impl App {
             let mounted = &mut self.mounted[index];
             let response = mounted.component.pointer(input);
             let bounds = mounted.bounds;
-            // With a bar per monitor, its menus and tooltips open on its own monitor.
-            self.screen = mounted.screen;
             // Drawn once after the whole batch: mouse moves come several at a time.
             if response.redraw && !dirty.contains(&index) {
                 dirty.push(index);
@@ -185,7 +179,7 @@ impl App {
     /// (an `auto` width whose content grew). Returns whether it was drawn.
     fn redraw(&mut self, index: usize) -> bool {
         let mounted = &mut self.mounted[index];
-        let bounds = mounted.component.bounds(mounted.screen);
+        let bounds = mounted.component.bounds(mounted.screen.bounds);
         if bounds != mounted.bounds {
             match self.backend.resize_layer(mounted.layer, bounds) {
                 Ok(()) => mounted.bounds = bounds,
@@ -267,10 +261,12 @@ impl App {
         }
     }
 
-    /// Creates a popup's layer next to `anchor` (screen DIPs). Returns its layer and where its
-    /// box is in it.
+    /// Creates a popup's layer next to `anchor`, on the monitor of its owner and in its DIPs.
+    /// Returns its layer and where its box is in it.
+    #[allow(clippy::too_many_arguments)]
     fn open_popup(
         &mut self,
+        owner: usize,
         anchor: Rect,
         size: Size,
         frame: &popup::Frame,
@@ -278,7 +274,8 @@ impl App {
         scene: impl Fn(Rect) -> Scene,
         name: &str,
     ) -> Option<(LayerId, Rect)> {
-        let (rect, direction) = popup::place(anchor, size, self.screen, frame.gap);
+        let screen = self.mounted[owner].screen;
+        let (rect, direction) = popup::place(anchor, size, screen.bounds, frame.gap);
         let bounds = rect.inflate(popup::MARGIN);
         let area = Rect {
             x: popup::MARGIN,
@@ -286,7 +283,7 @@ impl App {
             ..rect
         };
         let opened = (|| {
-            let layer = self.backend.create_layer(bounds, kind)?;
+            let layer = self.backend.create_layer(bounds, screen.scale, kind)?;
             self.backend.draw(layer, &scene(area))?;
             if let Some(animation) = popup::entrance(frame, direction) {
                 self.backend.animate(layer, &animation)?;
@@ -308,6 +305,7 @@ impl App {
         let frame = view.frame().clone();
         let render = |area| view.render(area);
         let Some((layer, area)) = self.open_popup(
+            index,
             anchor,
             view.size(),
             &frame,
@@ -336,6 +334,7 @@ impl App {
         let frame = view.frame().clone();
         let render = |area| view.render(area);
         let Some((layer, area)) = self.open_popup(
+            index,
             anchor,
             view.size(),
             &frame,
@@ -415,7 +414,7 @@ mod tests {
     }
 
     impl Backend for FakeBackend {
-        fn create_layer(&mut self, _: Rect, _: LayerKind) -> anyhow::Result<LayerId> {
+        fn create_layer(&mut self, _: Rect, _: f32, _: LayerKind) -> anyhow::Result<LayerId> {
             self.layers += 1;
             Ok(LayerId(self.layers - 1))
         }
@@ -482,6 +481,16 @@ mod tests {
         }
     }
 
+    const SCREEN: Screen = Screen {
+        bounds: Rect {
+            x: 0.0,
+            y: 0.0,
+            width: 0.0,
+            height: 0.0,
+        },
+        scale: 1.0,
+    };
+
     fn minutes() -> Component {
         Component {
             name: "minutes".into(),
@@ -514,7 +523,7 @@ mod tests {
             ..FakeBackend::default()
         };
         let mut app = App::new(Box::new(backend));
-        app.mount(minutes(), Rect::default()).unwrap();
+        app.mount(minutes(), SCREEN).unwrap();
         assert_eq!(draws.borrow().len(), 1, "initial draw");
 
         app.handle(tick(1, 0));
@@ -532,7 +541,7 @@ mod tests {
             ..FakeBackend::default()
         };
         let mut app = App::new(Box::new(backend));
-        app.mount(minutes(), Rect::default()).unwrap();
+        app.mount(minutes(), SCREEN).unwrap();
         app.handle(tick(5, 0));
         app.handle(tick(6, 0));
         app.handle(tick(10, 0));
@@ -545,7 +554,7 @@ mod tests {
     fn topics_come_from_mounted_components() {
         let mut app = App::new(Box::new(FakeBackend::default()));
         assert!(app.topics().is_empty());
-        app.mount(minutes(), Rect::default()).unwrap();
+        app.mount(minutes(), SCREEN).unwrap();
         assert_eq!(app.topics(), HashSet::from([Topic::Time]));
     }
 }

@@ -8,7 +8,7 @@ use windows::Win32::Graphics::Dxgi::Common::{
 use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, SetForegroundWindow};
 
 use super::window;
-use crate::render::LayerKind;
+use crate::render::{LayerKind, Rect};
 
 /// A window and the visual tree DWM composes into it.
 pub struct Layer {
@@ -19,17 +19,21 @@ pub struct Layer {
     pub surface: IDCompositionSurface,
     /// The surface's size, in physical pixels.
     pub size: (i32, i32),
+    /// Physical pixels per DIP on its monitor.
+    pub scale: f32,
     /// For a popup: the window that had the focus before it took it.
     previous_focus: Option<HWND>,
 }
 
 impl Layer {
-    /// Creates the layer at the given position and size, in physical pixels.
+    /// Creates the layer at `bounds`, in DIPs of `scale` physical pixels.
     pub fn create(
         device: &IDCompositionDesktopDevice,
-        (x, y, width, height): (i32, i32, i32, i32),
+        bounds: Rect,
+        scale: f32,
         kind: LayerKind,
     ) -> anyhow::Result<Self> {
+        let (x, y, width, height) = pixels(bounds, scale);
         let previous_focus = (kind == LayerKind::Popup)
             .then(|| unsafe { GetForegroundWindow() })
             .filter(|hwnd| !hwnd.is_invalid());
@@ -54,6 +58,7 @@ impl Layer {
                 visual,
                 surface,
                 size: (width, height),
+                scale,
                 previous_focus,
             }),
             Err(e) => {
@@ -65,12 +70,13 @@ impl Layer {
 }
 
 impl Layer {
-    /// Moves the window to the given position and size, in physical pixels.
+    /// Moves the window to `bounds`, in DIPs.
     pub fn place(
         &mut self,
         device: &IDCompositionDesktopDevice,
-        (x, y, width, height): (i32, i32, i32, i32),
+        bounds: Rect,
     ) -> anyhow::Result<()> {
+        let (x, y, width, height) = pixels(bounds, self.scale);
         // A DirectComposition surface cannot change size: a new one replaces it, shown from
         // the next commit on.
         if (width, height) != self.size {
@@ -89,6 +95,17 @@ impl Layer {
         window::place(self.hwnd, x, y, width, height)?;
         Ok(())
     }
+}
+
+/// (x, y, width, height) in physical pixels.
+fn pixels(bounds: Rect, scale: f32) -> (i32, i32, i32, i32) {
+    let px = |dips: f32| (dips * scale).round() as i32;
+    (
+        px(bounds.x),
+        px(bounds.y),
+        px(bounds.width),
+        px(bounds.height),
+    )
 }
 
 impl Drop for Layer {
