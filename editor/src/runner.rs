@@ -66,7 +66,7 @@ fn program() -> anyhow::Result<PathBuf> {
     let program = std::env::current_exe()?.with_file_name("windup.exe");
     ensure!(
         program.is_file(),
-        "{} is missing: build it with `cargo build`",
+        "{} is missing: install WindUp again, or build it with `cargo build`",
         program.display()
     );
     Ok(program)
