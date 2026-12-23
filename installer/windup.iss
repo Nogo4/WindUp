@@ -1,7 +1,8 @@
 ﻿; The installer of WindUp and its editor. Build it with `installer\build.ps1`.
 ;
 ; Everything goes in the user's own folders, so it never asks for administrator rights. It leaves
-; the config, the settings of Windows and what starts with Windows alone.
+; the config and the settings of Windows alone. What starts with Windows is up to the editor; only
+; uninstalling changes it.
 
 #define Programs "..\target\release"
 ; From the program itself, so that `editor/Cargo.toml` stays the only place to change it.
@@ -98,4 +99,19 @@ begin
   Result := StopWindUp;
   if not Result then
     SuppressibleMsgBox(CustomMessage('StopFailed'), mbError, MB_OK, IDOK);
+end;
+
+{ The editor may have put WindUp in what starts with Windows (`editor/src/startup.rs`). An entry
+  for another copy, such as one built from the sources, stays. }
+procedure CurUninstallStepChanged(Step: TUninstallStep);
+var
+  Command: String;
+begin
+  if (Step = usUninstall)
+    and RegQueryStringValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'WindUp', Command)
+    and (Pos(Lowercase(ExpandConstant('"{app}\windup-editor.exe"')), Lowercase(Command)) = 1) then
+  begin
+    RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'WindUp');
+    RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run', 'WindUp');
+  end;
 end;

@@ -196,7 +196,8 @@ powershell -ExecutionPolicy Bypass -File installer\build.ps1
 
 It writes `target\installer\WindUp-Setup-<version>.exe`, which installs WindUp and its editor for the current
 user, without administrator rights. The version is the one in `editor/Cargo.toml`. Updating or uninstalling
-stops WindUp first, and leaves your config alone.
+stops WindUp first, and leaves your config alone. Uninstalling also removes WindUp from what starts with
+Windows.
 
 | Folder | Contents |
 |---|---|
