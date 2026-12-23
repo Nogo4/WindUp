@@ -1,5 +1,7 @@
 // What every part of the page shares: the state, the way to the program, and values.
 
+import { t } from "./i18n.js";
+
 export const $ = (id) => document.getElementById(id);
 
 export const view = {
@@ -66,7 +68,7 @@ let toastTimer = null;
 export function toast(message) {
   clearTimeout(toastTimer);
   const close = () => { $("toast").hidden = true; };
-  $("toast").replaceChildren(icon("warning"), h("span", {}, message), h("button", { type: "button", "aria-label": "Close", onclick: close }, icon("close")));
+  $("toast").replaceChildren(icon("warning"), h("span", {}, message), h("button", { type: "button", "aria-label": t("Close"), onclick: close }, icon("close")));
   $("toast").hidden = false;
   toastTimer = setTimeout(close, 12000);
 }

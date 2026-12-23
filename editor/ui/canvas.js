@@ -1,6 +1,7 @@
 // The picture of the desktop: what is on it can be selected, moved and resized.
 
 import { $, app, at, clamp, edit, gesture, h, settled, swallowClick, toast, unmade, view } from "./core.js";
+import { t } from "./i18n.js";
 import { DEFAULT_PLACE, barOn, base, frameOf, kindOf, look, monitor, pictureOf, target, title } from "./elements.js";
 
 const SNAP = 7;
@@ -46,7 +47,7 @@ export async function draw() {
         playing = null;
       }
     } catch (error) {
-      toast(`The preview could not be drawn: ${error.message ?? error}`);
+      toast(t("The preview could not be drawn: {error}", { error: error.message ?? error }));
       break;
     }
   }

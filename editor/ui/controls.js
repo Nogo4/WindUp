@@ -7,7 +7,8 @@ import { CONTENTS, READINGS } from "./fields.js";
 import {
   $, VARIABLE, app, at, clamp, css, edit, gesture, h, icon, isTable, paintNames, paintOn, parseColor, resolve, same, send, toast, trying, withOpacity, writeColor, demo, endTrial, keepTrial, setDemo, startTrial, tried,
 } from "./core.js";
-import { contentOf, frameOf, look, modules, parts } from "./elements.js";
+import { t } from "./i18n.js";
+import { contentOf, frameOf, look, modules, parts, placeName } from "./elements.js";
 
 const set = (target, key, value) => edit([[...target.path, ...key], value]);
 const unset = (target, key) => edit([[...target.path, ...key], undefined]);
@@ -35,7 +36,7 @@ function number(target, field, compact) {
     onchange: () => live.end(),
   });
   const exact = h("input", {
-    type: "number", class: "number", step: "any", "aria-label": `${field.label}, exact value`, onkeydown: leave,
+    type: "number", class: "number", step: "any", "aria-label": t("{name}, exact value", { name: field.label }), onkeydown: leave,
     onchange: () => { if (Number.isFinite(exact.valueAsNumber)) set(target, field.path, exact.valueAsNumber); },
   });
   const show = (value, automatic) => {
@@ -45,7 +46,7 @@ function number(target, field, compact) {
     exact.value = automatic ? "" : value;
     exact.placeholder = automatic ? "auto" : "";
   };
-  const sides = SIDES[field.sides];
+  const sides = SIDES[field.sides]?.map(([side, name]) => [side, t(name)]);
   const single = h("div", { class: "together" }, range, exact);
   if (!sides) return { node: [single], update };
 
@@ -68,7 +69,7 @@ function number(target, field, compact) {
       const many = isTable(value);
       single.hidden = many;
       apart.hidden = !many;
-      split.title = many ? "The same everywhere" : field.sides === "box" ? "Each side on its own" : "Each corner on its own";
+      split.title = many ? t("The same everywhere") : field.sides === "box" ? t("Each side on its own") : t("Each corner on its own");
       split.setAttribute("aria-label", `${field.label}: ${split.title.toLowerCase()}`);
       split.setAttribute("aria-pressed", String(many));
       if (many) for (const [side, input] of each) { if (!focused(input)) input.value = value[side] ?? 0; } else update(value, raw);
@@ -92,8 +93,8 @@ function amount(target, field) {
 }
 
 function offset(target, field) {
-  const inputs = ["right", "down"].map((way) => h("input", {
-    type: "number", title: way, "aria-label": `Moved ${way}`, onkeydown: leave,
+  const inputs = [["right", "Moved right"], ["down", "Moved down"]].map(([way, name]) => h("input", {
+    type: "number", title: t(way), "aria-label": t(name), onkeydown: leave,
     onchange: () => {
       const values = inputs.map((input) => input.valueAsNumber || 0);
       if (values.some(Boolean)) set(target, field.path, values); else unset(target, field.path);
@@ -209,15 +210,18 @@ function insertReading(target, insert) {
   const groups = Object.entries(READINGS).filter(([kind]) => !widget || kind === widget).map(([kind, names]) =>
     h("optgroup", { label: kind }, names.map((name) => h("option", { value: widget ? `{${name}}` : `{${kind === "disk" ? "disk.C" : kind}.${name}}` }, name.replace("_", " ")))));
   const select = h("select", {
-    class: "insert", title: "Insert a reading", "aria-label": "Insert a reading",
+    class: "insert", title: t("Insert a reading"), "aria-label": t("Insert a reading"),
     onchange: () => { insert(select.value); select.value = ""; },
   }, h("option", { value: "" }, "+"), groups);
   return select;
 }
 
+/** Asks for a file, to write at `path` or as another wallpaper. */
+export const pickPicture = (path) => send({ op: "pick-picture", path, title: t("Choose a wallpaper"), pictures: t("Pictures") });
+
 function picture(target, field) {
   const control = text(target, field);
-  const choose = h("button", { type: "button", class: "square", title: "Choose a file", "aria-label": "Choose a file", onclick: () => send({ op: "pick-picture", path: [...target.path, ...field.path] }) }, icon("folder"));
+  const choose = h("button", { type: "button", class: "square", title: t("Choose a file"), "aria-label": t("Choose a file"), onclick: () => pickPicture([...target.path, ...field.path]) }, icon("folder"));
   return { node: [...control.node, choose], update: control.update };
 }
 
@@ -239,7 +243,8 @@ function dropdown(label, options, choose) {
 }
 
 function choice(target, field) {
-  const options = Array.isArray(field.options) ? Object.fromEntries(field.options.map((option) => [option, option[0].toUpperCase() + option.slice(1)])) : field.options;
+  const names = Array.isArray(field.options) ? field.options.map((option) => [option, option[0].toUpperCase() + option.slice(1)]) : Object.entries(field.options);
+  const options = Object.fromEntries(names.map(([value, name]) => [value, t(name)]));
   if (Object.values(options).join("").length <= 20) {
     const group = segmented(field.label, options, (value) => set(target, field.path, value), (value) => [[[...target.path, ...field.path], value]]);
     return { node: [group.node], update: group.update };
@@ -248,8 +253,8 @@ function choice(target, field) {
 }
 
 function monitors(target, field) {
-  const names = { all: "All displays", primary: "The main one", others: "All but the main one" };
-  for (const { number } of app.state.monitors) names[number] = `Display ${number}`;
+  const names = { all: t("All displays"), primary: t("The main one"), others: t("All but the main one") };
+  for (const { number } of app.state.monitors) names[number] = t("Display {number}", { number });
   const control = dropdown(field.label, names, (value) => set(target, field.path, /^\d+$/.test(value) ? Number(value) : value));
   return { node: control.node, accepts: (value) => String(value) in names, update: (value) => control.update(String(value)) };
 }
@@ -259,7 +264,7 @@ function position(target, field) {
   // From one corner to another, what it was moved by makes no sense.
   const edits = (place) => [[[...target.path, ...field.path], place], [[...target.path, "offset"], undefined]];
   const cells = all.map((place) => trying(h("button", {
-    type: "button", title: place.replace("-", " "), "aria-label": place.replace("-", " "), onclick: () => edit(...edits(place)),
+    type: "button", title: placeName(place), "aria-label": placeName(place), onclick: () => edit(...edits(place)),
   }), () => ({ edits: edits(place) })));
   return {
     node: [h("div", { class: "places", role: "group", "aria-label": field.label }, cells)],
@@ -293,7 +298,7 @@ function module(target, field) {
     }
     return edits;
   };
-  const control = segmented(field.label, { off: "Off", left: "Left", center: "Center", right: "Right" }, (part) => {
+  const control = segmented(field.label, { off: t("Off"), left: t("Left"), center: t("Center"), right: t("Right") }, (part) => {
     const edits = moved(part);
     if (edits.length) edit(...edits);
   }, moved);
@@ -302,8 +307,8 @@ function module(target, field) {
 
 /** What a block shows. The text or the picture it had goes in the group it becomes. */
 function contents(target) {
-  const START = { text: { text: "Text" }, image: { image: "media.cover", width: 48, height: 48 }, gauge: { gauge: "cpu", width: 100, height: 6, radius: 3 }, ring: { ring: "cpu", width: 44, height: 44 }, shape: { width: 40, height: 40 } };
-  const control = dropdown("Shows", CONTENTS, (to) => {
+  const START = { text: { text: t("Text") }, image: { image: "media.cover", width: 48, height: 48 }, gauge: { gauge: "cpu", width: 100, height: 6, radius: 3 }, ring: { ring: "cpu", width: 44, height: 44 }, shape: { width: 40, height: 40 } };
+  const control = dropdown(t("Shows"), Object.fromEntries(Object.entries(CONTENTS).map(([key, name]) => [key, t(name)])), (to) => {
     const from = contentOf(target.id);
     const old = look(target, [from]).raw;
     const values = to === "group" ? { children: old === undefined ? [] : [{ [from]: old }] } : START[to];
@@ -339,7 +344,7 @@ function styles(target, field) {
 
 function opacityInput(label, change) {
   const input = h("input", {
-    type: "number", class: "number", min: 0, max: 100, title: "Opacity, in percent", "aria-label": `${label}, opacity in percent`, onkeydown: leave,
+    type: "number", class: "number", min: 0, max: 100, title: t("Opacity, in percent"), "aria-label": t("{name}, opacity in percent", { name: label }), onkeydown: leave,
     onchange: () => { if (Number.isFinite(input.valueAsNumber)) change(clamp(input.valueAsNumber, 0, 100)); },
   });
   return input;
@@ -347,9 +352,9 @@ function opacityInput(label, change) {
 
 function paint(target, field) {
   let raw;
-  const swatch = h("button", { type: "button", class: "swatch", title: "Edit", "aria-label": `${field.label}: edit the color`, onclick: () => openPaint(swatch, target, field) });
+  const swatch = h("button", { type: "button", class: "swatch", title: t("Edit"), "aria-label": t("{name}: edit the color", { name: field.label }), onclick: () => openPaint(swatch, target, field) });
   const name = h("input", {
-    type: "text", spellcheck: false, "aria-label": `${field.label}, as text`, onkeydown: leave,
+    type: "text", spellcheck: false, "aria-label": t("{name}, as text", { name: field.label }), onkeydown: leave,
     onchange: () => {
       const typed = name.value.trim();
       const color = parseColor(typed);
@@ -357,7 +362,7 @@ function paint(target, field) {
       if (!typed) unset(target, field.path);
       else if (color && typed.length <= 7) set(target, field.path, writeColor(color.hex, opacity.hidden ? 100 : opacity.valueAsNumber));
       else if (color || css(resolve(typed))) set(target, field.path, typed);
-      else { toast(`“${typed}” is not a color: write it as #1e1e2e, or as $name for a variable.`); app.render(); }
+      else { toast(t("“{text}” is not a color: write it as #1e1e2e, or as $name for a variable.", { text: typed })); app.render(); }
     },
   });
   const opacity = opacityInput(field.label, (value) => set(target, field.path, withOpacity(raw ?? look(target, field.path).value ?? field.or, value)));
@@ -368,7 +373,7 @@ function paint(target, field) {
       paintOn(swatch, value);
       const color = parseColor(value);
       if (!focused(name)) name.value = typeof written === "string" && written.startsWith("$") ? written : color ? color.hex : "";
-      name.placeholder = isTable(value) ? "Gradient" : "None";
+      name.placeholder = isTable(value) ? t("Gradient") : t("None");
       opacity.hidden = !color;
       if (color && !focused(opacity)) opacity.value = color.opacity;
     },
@@ -383,7 +388,7 @@ function swatches(target, field) {
   const names = paintNames().sort((a, b) => inUse(b) - inUse(a)).slice(0, 5);
   const buttons = names.map((name) => trying(h("button", { class: "swatch", type: "button", title: name, "aria-label": name, onclick: () => set(target, field.path, `$${name}`) }),
     () => ({ edits: [[[...target.path, ...field.path], `$${name}`]] })));
-  const other = h("button", { class: "swatch any", type: "button", title: "Another color", "aria-label": "Another color", onclick: () => openPaint(other, target, field) });
+  const other = h("button", { class: "swatch any", type: "button", title: t("Another color"), "aria-label": t("Another color"), onclick: () => openPaint(other, target, field) });
   return {
     node: [h("div", { class: "swatches" }, buttons, other)],
     update(value) {
@@ -451,10 +456,10 @@ function buildPaint(mode, first) {
 
   /** A color, its opacity and, in a gradient, its place. */
   const colorBox = (read, change, more = []) => {
-    const input = h("input", { type: "color", "aria-label": "Color", oninput: () => change(writeColor(input.value, parseColor(resolve(read()))?.opacity || 100), true), onchange: () => live.end() });
-    const swatch = h("label", { class: "swatch wide", title: "Pick a color" }, input);
-    const range = h("input", { type: "range", min: 0, max: 100, title: "Opacity", "aria-label": "Opacity", oninput: () => change(withOpacity(read(), range.valueAsNumber), true), onchange: () => live.end() });
-    const exact = opacityInput("Color", (value) => change(withOpacity(read(), value), false));
+    const input = h("input", { type: "color", "aria-label": t("Color"), oninput: () => change(writeColor(input.value, parseColor(resolve(read()))?.opacity || 100), true), onchange: () => live.end() });
+    const swatch = h("label", { class: "swatch wide", title: t("Pick a color") }, input);
+    const range = h("input", { type: "range", min: 0, max: 100, title: t("Opacity"), "aria-label": t("Opacity"), oninput: () => change(withOpacity(read(), range.valueAsNumber), true), onchange: () => live.end() });
+    const exact = opacityInput(t("Color"), (value) => change(withOpacity(read(), value), false));
     updates.push(() => {
       const value = resolve(read());
       const color = parseColor(value) ?? { hex: "#ffffff", opacity: 100 };
@@ -466,7 +471,7 @@ function buildPaint(mode, first) {
     return h("div", { class: "color" }, swatch, range, exact, more);
   };
 
-  const modes = segmented("Kind", { ...(field.or === null && { none: "None" }), color: "Color", ...(!field.plain && { gradient: "Gradient" }) }, (to) => {
+  const modes = segmented(t("Kind"), { ...(field.or === null && { none: t("None") }), color: t("Color"), ...(!field.plain && { gradient: t("Gradient") }) }, (to) => {
     if (to === mode) return;
     const base = resolve(current());
     if (to === "none") write(undefined);
@@ -474,7 +479,7 @@ function buildPaint(mode, first) {
     else write({ gradient: [parseColor(base) ? base : "#58d3ee", "#c79bff"], angle: 90 });
   });
   modes.update(mode);
-  const nodes = [h("header", {}, h("h2", {}, field.label), h("button", { type: "button", class: "plain", "aria-label": "Close", onclick: closePaint }, icon("close"))), modes.node];
+  const nodes = [h("header", {}, h("h2", {}, field.label), h("button", { type: "button", class: "plain", "aria-label": t("Close"), onclick: closePaint }, icon("close"))), modes.node];
 
   if (mode === "color") {
     nodes.push(colorBox(current, (value, moving) => { if (moving) live.move([path, value]); else write(value); }));
@@ -494,17 +499,17 @@ function buildPaint(mode, first) {
     const spread = (list) => list.map((stop, index) => ({ ...stop, at: stop.at ?? Math.round((index / (list.length - 1)) * 100) }));
     for (let index = 0; index < count; index += 1) {
       const place = h("input", {
-        type: "number", class: "number", min: 0, max: 100, title: "Place, in percent", "aria-label": `Place of color ${index + 1}, in percent`, onkeydown: leave,
+        type: "number", class: "number", min: 0, max: 100, title: t("Place, in percent"), "aria-label": t("Place of color {number}, in percent", { number: index + 1 }), onkeydown: leave,
         onchange: () => change(spread(stops()).map((stop, other) => (other === index ? { ...stop, at: clamp(place.valueAsNumber || 0, 0, 100) } : stop))),
       });
       updates.push(() => { if (!focused(place)) place.value = spread(stops())[index]?.at ?? 0; });
-      const remove = h("button", { type: "button", class: "plain", disabled: count <= 2, title: "Remove", "aria-label": `Remove color ${index + 1}`, onclick: () => change(stops().filter((_, other) => other !== index)) }, icon("close"));
+      const remove = h("button", { type: "button", class: "plain", disabled: count <= 2, title: t("Remove"), "aria-label": t("Remove color {number}", { number: index + 1 }), onclick: () => change(stops().filter((_, other) => other !== index)) }, icon("close"));
       nodes.push(colorBox(() => stops()[index]?.color, (color, moving) => change(stops().map((stop, other) => (other === index ? { ...stop, color } : stop)), moving), [place, remove]));
     }
-    const angle = h("input", { type: "range", min: 0, max: 360, step: 5, "aria-label": "Angle", oninput: () => live.move([path, { ...own(), angle: angle.valueAsNumber }]), onchange: () => live.end() });
+    const angle = h("input", { type: "range", min: 0, max: 360, step: 5, "aria-label": t("Angle"), oninput: () => live.move([path, { ...own(), angle: angle.valueAsNumber }]), onchange: () => live.end() });
     const degrees = h("output");
-    const angles = h("div", { class: "row" }, h("span", { class: "name" }, "Angle"), angle, degrees);
-    const shape = segmented("Shape", { linear: "Straight", radial: "Round" }, (value) => write({ ...own(), shape: value }));
+    const angles = h("div", { class: "row" }, h("span", { class: "name" }, t("Angle")), angle, degrees);
+    const shape = segmented(t("Shape"), { linear: t("Straight"), radial: t("Round") }, (value) => write({ ...own(), shape: value }));
     updates.push((value) => {
       if (!angle.matches(":active")) slide(angle, value.angle ?? 90);
       degrees.textContent = `${value.angle ?? 90}°`;
@@ -512,7 +517,7 @@ function buildPaint(mode, first) {
       shape.update(value.shape ?? "linear");
     });
     nodes.push(h("div", { class: "row" },
-      h("button", { type: "button", class: "secondary", disabled: count >= 8, onclick: () => change([...stops().map(({ color }) => ({ color })), { color: "#ffffff" }]) }, icon("add"), "Color"), shape.node), angles);
+      h("button", { type: "button", class: "secondary", disabled: count >= 8, onclick: () => change([...stops().map(({ color }) => ({ color })), { color: "#ffffff" }]) }, icon("add"), t("Color")), shape.node), angles);
   }
 
   const names = paintNames(field.plain).filter((name) => !(target.path[0] === "vars" && field.path[0] === name));
@@ -522,17 +527,17 @@ function buildPaint(mode, first) {
       paintOn(each, resolve(`$${names[index]}`));
       each.setAttribute("aria-pressed", String(typeof raw === "string" && VARIABLE.exec(raw)?.[1] === names[index]));
     }));
-    nodes.push(h("h3", {}, "From the theme"), h("div", { class: "swatches" }, buttons));
+    nodes.push(h("h3", {}, t("From the theme")), h("div", { class: "swatches" }, buttons));
   }
   if (mode !== "none" && target.path[0] !== "vars" && !(typeof look(target, field.path).raw === "string" && look(target, field.path).raw.startsWith("$"))) {
-    const name = h("input", { type: "text", placeholder: "Name", spellcheck: false, "aria-label": "Name in the theme", onkeydown: (event) => { if (event.key === "Enter") keep(); } });
+    const name = h("input", { type: "text", placeholder: t("Name"), spellcheck: false, "aria-label": t("Name in the theme"), onkeydown: (event) => { if (event.key === "Enter") keep(); } });
     const keep = () => {
       const typed = name.value.trim();
-      if (!/^[a-z][\w-]*$/i.test(typed)) toast("A name starts with a letter and has only letters, digits, - and _.");
-      else if (app.state.raw?.vars?.[typed] !== undefined) toast(`“${typed}” is already in the theme.`);
+      if (!/^[a-z][\w-]*$/i.test(typed)) toast(t("A name starts with a letter and has only letters, digits, - and _."));
+      else if (app.state.raw?.vars?.[typed] !== undefined) toast(t("“{name}” is already in the theme.", { name: typed }));
       else edit([["vars", typed], current()], [path, `$${typed}`]);
     };
-    nodes.push(h("div", { class: "row" }, name, h("button", { type: "button", class: "secondary", onclick: keep }, icon("palette"), "Add to theme")));
+    nodes.push(h("div", { class: "row" }, name, h("button", { type: "button", class: "secondary", onclick: keep }, icon("palette"), t("Add to theme"))));
   }
   $("paint").replaceChildren(...nodes);
   return updates;
@@ -541,7 +546,7 @@ function buildPaint(mode, first) {
 /** Keeps something in sight that only shows at times. */
 export function eye(key, label, edits) {
   const node = h("button", {
-    type: "button", class: "eye", title: "Show it in the picture", "aria-label": `${label}: show it in the picture`,
+    type: "button", class: "eye", title: t("Show it in the picture"), "aria-label": t("{name}: show it in the picture", { name: label }),
     onclick: () => { if (demo.key === key) setDemo(null); else setDemo(key, edits); app.render(); },
   });
   return {
@@ -568,12 +573,14 @@ function fits(field, control, value) {
   return true;
 }
 
-export function row(target, field, compact) {
+export function row(target, written, compact) {
+  // A variable has the name that the user gave it.
+  const field = target.path[0] === "vars" ? written : { ...written, label: t(written.label), hint: written.hint && t(written.hint) };
   const control = CONTROLS[field.type](target, field, compact);
   const holder = h("div", { class: "control" }, control.node);
-  const elsewhere = h("button", { type: "button", class: "elsewhere", onclick: () => app.show("file") }, "Set in the file");
+  const elsewhere = h("button", { type: "button", class: "elsewhere", onclick: () => app.show("file") }, t("Set in the file"));
   const reset = !compact && field.path.length > 0
-    ? h("button", { type: "button", class: "reset", title: "Back to the default", "aria-label": `${field.label}: back to the default`, onclick: () => unset(target, field.path) }, icon("undo"))
+    ? h("button", { type: "button", class: "reset", title: t("Back to the default"), "aria-label": t("{name}: back to the default", { name: field.label }), onclick: () => unset(target, field.path) }, icon("undo"))
     : null;
   const own = [...target.path, ...field.path];
   const show = field.as && !compact && eye(JSON.stringify(own), field.label, () => {

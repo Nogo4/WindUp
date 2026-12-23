@@ -57,6 +57,9 @@ enum Operation {
     /// Ask for a picture, and write it at this path or in a new entry of `wallpapers`.
     PickPicture {
         path: Option<Vec<Key>>,
+        /// The words of the dialog, in the language of the page.
+        title: String,
+        pictures: String,
     },
     /// The whole file, as typed.
     Text {
@@ -175,8 +178,12 @@ impl Worker {
             }
             Operation::Move { from, list, index } => document.relocate(&from, &list, index),
             Operation::RenameVariable { old, new } => document.rename_variable(&old, &new),
-            Operation::PickPicture { path } => {
-                let Some(file) = dialog::pick_picture()? else {
+            Operation::PickPicture {
+                path,
+                title,
+                pictures,
+            } => {
+                let Some(file) = dialog::pick_picture(&title, &pictures)? else {
                     return Ok(());
                 };
                 let file = json!(written_path(&file, &document.folder()));
@@ -417,6 +424,10 @@ mod tests {
         assert!(matches!(
             read(r#"{"op":"restart"}"#),
             Ok(Operation::Restart)
+        ));
+        assert!(matches!(
+            read(r#"{"op":"pick-picture","path":null,"title":"Choisir","pictures":"Images"}"#),
+            Ok(Operation::PickPicture { path: None, title, .. }) if title == "Choisir"
         ));
         assert!(read(r#"{"op":"format-disk"}"#).is_err());
     }

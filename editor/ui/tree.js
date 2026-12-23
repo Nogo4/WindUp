@@ -2,6 +2,7 @@
 
 import { $, app, at, h, icon, send, swallowClick, view } from "./core.js";
 import { ELEMENTS } from "./fields.js";
+import { language, t } from "./i18n.js";
 import { base, contentOf, elements, idOf, kindOf, pictureOf } from "./elements.js";
 
 /** The cards and groups whose blocks are listed. */
@@ -18,12 +19,12 @@ const listed = (id) => id.split("/").slice(0, -1).every((_, index, parts) => ope
 export function renderTree() {
   const node = $("elements");
   if (!app.state.raw) {
-    node.replaceChildren(h("p", {}, "The file has a mistake. Fix it in the File tab."));
+    node.replaceChildren(h("p", {}, t("The file has a mistake. Fix it in the File tab.")));
     node.shown = null;
     return;
   }
   const list = elements().filter(({ id }) => listed(id));
-  const key = JSON.stringify([list, view.selected, view.tab, [...app.pictures.keys()], [...open]]);
+  const key = JSON.stringify([language(), list, view.selected, view.tab, [...app.pictures.keys()], [...open]]);
   if (node.shown === key) return;
   node.shown = key;
   const focused = node.contains(document.activeElement) ? document.activeElement.closest("[data-id]")?.dataset.id : null;
@@ -38,11 +39,11 @@ function line({ id, label, icon: name, depth, parent }) {
   const away = drawn && app.pictures.size > 0 && !pictureOf(id);
   const node = h("div", { class: "entry" },
     h("button", {
-      type: "button", class: `element ${away ? "away" : ""}`, "aria-current": String(view.selected === id), title: away ? `Not on display ${view.monitor}` : label,
+      type: "button", class: `element ${away ? "away" : ""}`, "aria-current": String(view.selected === id), title: away ? t("Not on display {number}", { number: view.monitor }) : label,
       onclick: () => app.select(id), onpointerdown: (event) => grab(event, id), onkeydown: (event) => step(event, id),
     }, icon(name), h("span", { class: "label" }, label), away && icon("visibility_off")),
     parent && h("button", {
-      type: "button", class: "fold", "aria-expanded": String(open.has(id)), "aria-label": `Blocks of ${label}`,
+      type: "button", class: "fold", "aria-expanded": String(open.has(id)), "aria-label": t("Blocks of {name}", { name: label }),
       onclick: () => { if (!open.delete(id)) open.add(id); renderTree(); },
     }, icon(open.has(id) ? "expand_more" : "chevron_right")));
   node.dataset.id = id;

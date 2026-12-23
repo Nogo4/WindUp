@@ -239,7 +239,9 @@ fn file(path: &str) -> Option<(&'static str, &'static [u8])> {
         "/core.js" => (SCRIPT, include_bytes!("../ui/core.js")),
         "/elements.js" => (SCRIPT, include_bytes!("../ui/elements.js")),
         "/fields.js" => (SCRIPT, include_bytes!("../ui/fields.js")),
+        "/i18n.js" => (SCRIPT, include_bytes!("../ui/i18n.js")),
         "/tree.js" => (SCRIPT, include_bytes!("../ui/tree.js")),
+        "/lang/fr.json" => ("application/json", include_bytes!("../ui/lang/fr.json")),
         "/logo.png" => ("image/png", include_bytes!("../../assets/logo.png")),
         "/fonts/hanken-grotesk.woff2" => (
             "font/woff2",
@@ -255,7 +257,48 @@ fn file(path: &str) -> Option<(&'static str, &'static [u8])> {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
+
+    use serde_json::Value as Json;
+
     use super::*;
+
+    const SCRIPTS: [&str; 8] = [
+        "app", "canvas", "controls", "core", "elements", "fields", "i18n", "tree",
+    ];
+
+    fn text(path: &str) -> &'static str {
+        std::str::from_utf8(file(path).expect(path).1).unwrap()
+    }
+
+    /// The codes in `LANGUAGES` of `i18n.js`, without English, which needs no file.
+    fn languages() -> Vec<&'static str> {
+        let list = text("/i18n.js").split("LANGUAGES = {").nth(1).unwrap();
+        let list = list.split('}').next().unwrap();
+        let codes = list.split(',').map(|each| each.split(':').next().unwrap());
+        codes.map(str::trim).filter(|code| *code != "en").collect()
+    }
+
+    fn translations(code: &str) -> serde_json::Map<String, Json> {
+        serde_json::from_str(text(&format!("/lang/{code}.json"))).unwrap()
+    }
+
+    /// The texts between double quotes, outside of the comments that take a whole line.
+    fn quoted(script: &str) -> Vec<&str> {
+        script
+            .lines()
+            .filter(|line| !["//", "/*", "*"].iter().any(|c| line.trim().starts_with(c)))
+            .flat_map(|line| line.split('"').skip(1).step_by(2))
+            .collect()
+    }
+
+    /// The `{names}` in a text.
+    fn names(text: &str) -> BTreeSet<&str> {
+        let parts = text.split('{').skip(1);
+        parts
+            .filter_map(|part| Some(part.split_once('}')?.0))
+            .collect()
+    }
 
     #[test]
     fn takes_the_config_of_the_command_line() {
@@ -281,16 +324,80 @@ mod tests {
             assert!(file(path).is_some_and(|(_, bytes)| !bytes.is_empty()));
         }
         // Every script that another one asks for.
-        for name in [
-            "app", "canvas", "controls", "core", "elements", "fields", "tree",
-        ] {
-            let (_, script) = file(&format!("/{name}.js")).unwrap();
-            let script = std::str::from_utf8(script).unwrap();
-            for import in script.split("from \"./").skip(1) {
+        for name in SCRIPTS {
+            for import in text(&format!("/{name}.js")).split("from \"./").skip(1) {
                 let asked = import.split('"').next().unwrap();
                 assert!(file(&format!("/{asked}")).is_some(), "{name}: {asked}");
             }
         }
         assert!(file("/../Cargo.toml").is_none());
+    }
+
+    #[test]
+    fn every_text_is_translated() {
+        // What `fields.js` holds is translated where it is shown. These are values of the config.
+        let values = [
+            "C",
+            "Segoe Fluent Icons",
+            "Segoe UI",
+            "Search apps",
+            "Win+A",
+        ];
+        let mut texts: BTreeSet<&str> = quoted(text("/fields.js"))
+            .into_iter()
+            .filter(|text| text.contains([' ', '|']) || text.starts_with(char::is_uppercase))
+            .filter(|text| !values.contains(text))
+            .collect();
+        for script in SCRIPTS {
+            let script = text(&format!("/{script}.js"));
+            for (start, _) in script.match_indices("t(\"") {
+                let before = script[..start].chars().next_back();
+                if !before.is_some_and(|c| c.is_alphanumeric() || c == '.') {
+                    texts.insert(script[start + 3..].split('"').next().unwrap());
+                }
+            }
+            for call in script.split("plural(").skip(1) {
+                // The second text, for several, is the key.
+                if let Some(several) = quoted(call.split(')').next().unwrap()).get(1) {
+                    texts.insert(several);
+                }
+            }
+        }
+        assert!(texts.len() > 200, "{} texts found", texts.len());
+        assert!(!languages().is_empty());
+        for code in languages() {
+            let known = translations(code);
+            let missing: Vec<_> = texts.iter().filter(|t| !known.contains_key(**t)).collect();
+            assert!(missing.is_empty(), "{code}: {missing:?}");
+        }
+    }
+
+    #[test]
+    fn translations_match_their_text() {
+        let page: String = SCRIPTS
+            .iter()
+            .map(|name| text(&format!("/{name}.js")))
+            .collect();
+        for code in languages() {
+            for (key, translation) in translations(code) {
+                let forms: Vec<&str> = match &translation {
+                    Json::Object(forms) => {
+                        assert!(forms.contains_key("other"), "{code}: {key}");
+                        forms.values().filter_map(Json::as_str).collect()
+                    }
+                    one => one.as_str().into_iter().collect(),
+                };
+                assert!(!forms.is_empty(), "{code}: {key}");
+                for form in forms {
+                    assert_eq!(names(form), names(&key), "{code}: {key}");
+                }
+                // The first letter is put in capitals for some choices: `row` shows as "Row".
+                let lower = key.to_lowercase();
+                let used = page.contains(&format!("\"{key}\""))
+                    || text("/").contains(&key)
+                    || text("/fields.js").contains(&format!("\"{lower}\""));
+                assert!(used, "{code}: nothing shows {key:?} anymore");
+            }
+        }
     }
 }

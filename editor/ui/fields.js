@@ -4,6 +4,8 @@ import { tried } from "./core.js";
 //
 // A section has a title and fields, or a `list` of entries that each have the same fields.
 // `for` keeps it to some contents of a block; `closed` folds it at first.
+//
+// The texts are in English here, and translated where they are shown.
 
 const number = (key, label, or, min, max, more = {}) => ({ path: [key].flat(), label, type: "number", or, min, max, ...more });
 const choice = (key, label, or, options) => ({ path: [key].flat(), label, type: "choice", or, options });
@@ -112,7 +114,7 @@ const WHEN = {
   title: "Conditions", closed: true, list: ["when"], holds: (path, index) => [
     // One that always holds: the processor is never below 0.
     ...["is", "below"].map((key) => [[...path, index, key], undefined]), [[...path, index, "value"], "cpu"], [[...path, index, "from"], -1],
-  ], name: "Condition", entry: { is: "hover" },
+  ], name: "Condition", add: "Add a condition", remove: "Remove condition {number}", entry: { is: "hover" },
   fields: [
     text("is", "While", "", { hint: "Any time", suggest: STATES }), text("value", "Value of", "", { hint: "None", suggest: NUMBERS }), amount("from", "From"), amount("below", "Below"),
     flag("visible", "Shown", true), text("text", "Text", "", { hint: "Same" }), paint("background", "Background"), paint("foreground", "Text color"), paint("border", "Border"), paint("fill", "Filled"),
@@ -207,7 +209,7 @@ export const ELEMENTS = {
         ...[number(["gauge", "height"], "Thickness", 4, 1, 40), number(["gauge", "gap"], "Gap", 6, 0, 40), { ...corners(2), path: ["gauge", "radius"] }, paint(["gauge", "fill"], "Filled", "#89b4fa"), paint(["gauge", "track"], "Empty", "#ffffff26"), flag(["gauge", "drag"], "Can be dragged", false)]
           .map((field) => ({ ...field, inside: ["gauge"] })),
       ] },
-      { title: "Levels", closed: true, list: ["levels"], holds: (path, index) => [[path, [{ ...tried([...path, index]), from: 0 }]]], name: "Level", entry: { from: 80, foreground: "#f38ba8" }, fields: [number("from", "From, %", 0, 0, 100), paint("foreground", "Text"), paint("background", "Background"), paint("fill", "Gauge"), paint("border", "Border")], note: "The look from a percentage on. The highest one reached wins." },
+      { title: "Levels", closed: true, list: ["levels"], holds: (path, index) => [[path, [{ ...tried([...path, index]), from: 0 }]]], name: "Level", add: "Add a level", remove: "Remove level {number}", entry: { from: 80, foreground: "#f38ba8" }, fields: [number("from", "From, %", 0, 0, 100), paint("foreground", "Text"), paint("background", "Background"), paint("fill", "Gauge"), paint("border", "Border")], note: "The look from a percentage on. The highest one reached wins." },
       { title: "Text", fields: FONT(15, 600) }, { title: "Icon font", closed: true, fields: FONT(15, 600, "icon_font").map((field, index) => (index ? field : { ...field, or: "Segoe Fluent Icons" })) },
       SHADOW, CLICKS, WORDS, ENTRANCE,
     ],
@@ -269,7 +271,7 @@ export const ELEMENTS = {
   },
   wallpaper: { label: "Wallpaper", icon: "image", sections: [] },
   behaviour: {
-    label: "Windows", icon: "window",
+    label: "system|Windows", icon: "window",
     sections: [{ title: "Behaviour", fields: [
       flag(["hide", "taskbar"], "Hide the taskbar", false), choice(["windows", "open"], "New windows", "normal", { normal: "As usual", maximized: "Maximized" }),
     ], note: "Both only hold while WindUp runs." }],

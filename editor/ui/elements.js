@@ -4,6 +4,7 @@
 
 import { app, at, isTable, resolve, view } from "./core.js";
 import { ELEMENTS, KINDS } from "./fields.js";
+import { t } from "./i18n.js";
 
 /** Where an element is in the file. */
 export function base(id) {
@@ -45,23 +46,31 @@ export function content(block) {
 }
 export const contentOf = (id) => (["cards", "block"].includes(kindOf(id)) ? content(at(app.state.config, base(id))) : null);
 
+/** The name of what a widget or a reading is about, and its icon. */
+const kindLabel = (kind) => KINDS[kind] && [t(KINDS[kind][0]), KINDS[kind][1]];
 const kindIn = (text) => {
   const found = /\{([a-z-]+)[.}]/.exec(text) ?? /"(?:gauge|ring)":"([a-z-]+)/.exec(text) ?? /"image":"(media)/.exec(text);
-  return KINDS[found?.[1]];
+  return kindLabel(found?.[1]);
 };
 const isGlyph = (text) => /^[\ue000-\uf8ff]+$/.test(text);
+
+/** After the reading it follows, if it is a known one. */
+function named(reading, text, alone) {
+  const [name] = kindLabel(String(reading).split(".")[0]) ?? [];
+  return name ? t(text, { name }) : t(alone);
+}
 
 function describe(block) {
   const kind = kindIn(JSON.stringify(block));
   switch (content(block)) {
     case "text":
-      if (isGlyph(String(block.text))) return ["Icon", "star"];
-      return kind ?? [String(block.text) || "Empty text", "text_fields"];
-    case "image": return block.image === "media.cover" ? ["Cover", "image"] : ["Picture", "image"];
-    case "gauge": return [`${KINDS[String(block.gauge).split(".")[0]]?.[0] ?? "Gauge"} gauge`, "linear_scale"];
-    case "ring": return [`${KINDS[String(block.ring).split(".")[0]]?.[0] ?? "Ring"} ring`, "donut_large"];
-    case "group": return kind ?? ["Group", "grid_view"];
-    default: return ["Shape", "crop_square"];
+      if (isGlyph(String(block.text))) return [t("Icon"), "star"];
+      return kind ?? [String(block.text) || t("Empty text"), "text_fields"];
+    case "image": return block.image === "media.cover" ? [t("track|Cover"), "image"] : [t("Picture"), "image"];
+    case "gauge": return [named(block.gauge, "{name} gauge", "Gauge"), "linear_scale"];
+    case "ring": return [named(block.ring, "{name} ring", "Ring"), "donut_large"];
+    case "group": return kind ?? [t("Group"), "grid_view"];
+    default: return [t("Shape"), "crop_square"];
   }
 }
 
@@ -82,7 +91,7 @@ export function elements() {
   const found = [];
   const push = (id, extra = {}) => {
     const { label, icon } = ELEMENTS[kindOf(id)];
-    found.push({ id, label, icon, depth: 0, ...extra });
+    found.push({ id, label: label && t(label), icon, depth: 0, ...extra });
   };
   if (view.tab === "look") {
     push("vars");
@@ -94,7 +103,7 @@ export function elements() {
     const shown = modules(config.bar);
     if (shown.workspaces) push("bar.workspaces", { depth: 1 });
     if (shown.tasks) push("bar.tasks", { depth: 1 });
-    list(config.bar.override).forEach((other, index) => push(`bar.override.${index}`, { label: `Bar on ${displays(other.monitors)}`, depth: 1 }));
+    list(config.bar.override).forEach((other, index) => push(`bar.override.${index}`, { label: t("Bar on {displays}", { displays: displays(other.monitors) }), depth: 1 }));
   }
   if (config.clock) push("clock");
   const blocks = (parent, id, depth) => list(parent.children).forEach((block, index) => {
@@ -104,11 +113,11 @@ export function elements() {
   });
   list(config.cards).forEach((card, index) => {
     const id = `cards.${index}`;
-    push(id, { label: card.name || `Card ${index + 1}`, icon: cardIcon(card), parent: list(card.children).length > 0 });
+    push(id, { label: card.name || t("Card {number}", { number: index + 1 }), icon: cardIcon(card), parent: list(card.children).length > 0 });
     blocks(card, id, 1);
   });
   list(config.widgets).forEach((widget, index) => {
-    const [label, icon] = KINDS[widget.kind ?? "cpu"] ?? [`Widget ${index + 1}`, "widgets"];
+    const [label, icon] = kindLabel(widget.kind ?? "cpu") ?? [t("Widget {number}", { number: index + 1 }), "widgets"];
     push(`widgets.${index}`, { label, icon });
   });
   if (config.notifications) push("notifications");
@@ -119,8 +128,8 @@ export function elements() {
 }
 
 function displays(monitors) {
-  const names = { all: "every display", primary: "the main display", others: "the others" };
-  return names[monitors] ?? `display ${[monitors ?? "?"].flat().join(", ")}`;
+  const names = { all: t("every display"), primary: t("the main display"), others: t("the others") };
+  return names[monitors] ?? t("display {numbers}", { numbers: [monitors ?? "?"].flat().join(", ") });
 }
 
 /** Where each module of a bar is: `left`, `center`, `right`, or nothing. */
@@ -154,9 +163,9 @@ export function frameOf(id) {
 const same = (a, b) => a.length === b.length && a.every((each, index) => each === b[index]);
 
 export function title(id) {
-  const label = elements().find((element) => element.id === id)?.label ?? ELEMENTS[kindOf(id)].label ?? "";
+  const label = elements().find((element) => element.id === id)?.label ?? t(ELEMENTS[kindOf(id)].label ?? "");
   const capital = `${label[0]?.toUpperCase() ?? ""}${label.slice(1)}`;
-  return { cards: `${capital} card`, styles: `Style “${label}”` }[kindOf(id)] ?? capital;
+  return { cards: t("{name} card", { name: capital }), styles: t("Style “{name}”", { name: label }) }[kindOf(id)] ?? capital;
 }
 
 export const DEFAULT_PLACE = { clock: "top-center", cards: "top-left", widgets: "top-right", notifications: "top-right" };
@@ -172,23 +181,29 @@ export function freeOffset(position) {
   return bottom && bottom < height * 0.7 ? [0, Math.round(bottom)] : undefined;
 }
 
+const PLACES = {
+  "top-left": "top left", "top-center": "top center", "top-right": "top right",
+  "bottom-left": "bottom left", "bottom-center": "bottom center", "bottom-right": "bottom right",
+};
+export const placeName = (position) => t(PLACES[position] ?? position.replace("-", " "));
+
 /** "Bottom right, 12 from the edges". */
 export function whereabouts(id) {
   const kind = kindOf(id);
   const value = at(app.state.config, base(id)) ?? {};
   switch (kind) {
-    case "bar": return `${(value.edge ?? app.state.config.bar?.edge) === "top" ? "Top" : "Bottom"} edge`;
-    case "bar.tasks": case "bar.workspaces": return "In the bar";
-    case "block": return `In the ${title(id.split("/")[0]).toLowerCase()}`;
-    case "wallpaper": return "Behind everything";
-    case "behaviour": return "What WindUp does to Windows";
-    case "launcher": return `Opens with ${typeof value.keys === "string" ? value.keys : "Win+A"}`;
-    case "vars": return "Change one here and it changes everywhere";
-    case "styles": return "Shared by every element that uses it";
+    case "bar": return (value.edge ?? app.state.config.bar?.edge) === "top" ? t("Top edge") : t("Bottom edge");
+    case "bar.tasks": case "bar.workspaces": return t("In the bar");
+    case "block": return t("In the {name}", { name: title(id.split("/")[0]).toLowerCase() });
+    case "wallpaper": return t("Behind everything");
+    case "behaviour": return t("What WindUp does to Windows");
+    case "launcher": return t("Opens with {keys}", { keys: typeof value.keys === "string" ? value.keys : "Win+A" });
+    case "vars": return t("Change one here and it changes everywhere");
+    case "styles": return t("Shared by every element that uses it");
   }
-  const words = String(value.position ?? DEFAULT_PLACE[kind]).replace("-", " ");
+  const words = placeName(String(value.position ?? DEFAULT_PLACE[kind]));
   const margin = value.margin ?? 12;
   const text = words[0].toUpperCase() + words.slice(1);
-  if (Array.isArray(value.offset) && value.offset.some(Boolean)) return `${text}, moved by ${value.offset.join(", ")}`;
-  return typeof margin === "number" ? `${text}, ${margin} from the edges` : text;
+  if (Array.isArray(value.offset) && value.offset.some(Boolean)) return t("{place}, moved by {offset}", { place: text, offset: value.offset.join(", ") });
+  return typeof margin === "number" ? t("{place}, {margin} from the edges", { place: text, margin }) : text;
 }
