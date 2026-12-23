@@ -78,7 +78,7 @@ fn run() -> anyhow::Result<()> {
         .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
         .with_hotkeys_zoom(false)
         .with_devtools(cfg!(debug_assertions))
-        .with_background_color((0xe6, 0xec, 0xf3, 0xff))
+        .with_background_color((0x0a, 0x1a, 0x36, 0xff))
         .with_url(ORIGIN)
         .build(&window)
         .context("WebView2, which Windows 11 includes, did not start")?;
@@ -187,7 +187,8 @@ fn serve(
     if let Some((kind, bytes)) = file(&path) {
         return responder.respond(response(StatusCode::OK, kind, bytes.to_vec()));
     }
-    let known = matches!(path.as_str(), "/api" | "/preview") || path.starts_with("/wallpaper/");
+    let known =
+        matches!(path.as_str(), "/api" | "/preview" | "/fonts") || path.starts_with("/wallpaper/");
     if !known {
         return responder.respond(response(StatusCode::NOT_FOUND, "text/plain", Vec::new()));
     }
@@ -223,6 +224,8 @@ fn response(status: StatusCode, kind: &str, body: Vec<u8>) -> http::Response<Vec
     response
 }
 
+const SCRIPT: &str = "text/javascript; charset=utf-8";
+
 fn file(path: &str) -> Option<(&'static str, &'static [u8])> {
     Some(match path {
         "/" => (
@@ -230,14 +233,13 @@ fn file(path: &str) -> Option<(&'static str, &'static [u8])> {
             include_bytes!("../ui/index.html"),
         ),
         "/style.css" => ("text/css; charset=utf-8", include_bytes!("../ui/style.css")),
-        "/app.js" => (
-            "text/javascript; charset=utf-8",
-            include_bytes!("../ui/app.js"),
-        ),
-        "/fields.js" => (
-            "text/javascript; charset=utf-8",
-            include_bytes!("../ui/fields.js"),
-        ),
+        "/app.js" => (SCRIPT, include_bytes!("../ui/app.js")),
+        "/canvas.js" => (SCRIPT, include_bytes!("../ui/canvas.js")),
+        "/controls.js" => (SCRIPT, include_bytes!("../ui/controls.js")),
+        "/core.js" => (SCRIPT, include_bytes!("../ui/core.js")),
+        "/elements.js" => (SCRIPT, include_bytes!("../ui/elements.js")),
+        "/fields.js" => (SCRIPT, include_bytes!("../ui/fields.js")),
+        "/tree.js" => (SCRIPT, include_bytes!("../ui/tree.js")),
         "/logo.png" => ("image/png", include_bytes!("../../assets/logo.png")),
         "/fonts/hanken-grotesk.woff2" => (
             "font/woff2",
@@ -275,8 +277,19 @@ mod tests {
 
     #[test]
     fn the_page_is_in_the_program() {
-        for path in ["/", "/app.js", "/fields.js", "/style.css", "/logo.png"] {
+        for path in ["/", "/app.js", "/style.css", "/logo.png"] {
             assert!(file(path).is_some_and(|(_, bytes)| !bytes.is_empty()));
+        }
+        // Every script that another one asks for.
+        for name in [
+            "app", "canvas", "controls", "core", "elements", "fields", "tree",
+        ] {
+            let (_, script) = file(&format!("/{name}.js")).unwrap();
+            let script = std::str::from_utf8(script).unwrap();
+            for import in script.split("from \"./").skip(1) {
+                let asked = import.split('"').next().unwrap();
+                assert!(file(&format!("/{asked}")).is_some(), "{name}: {asked}");
+            }
         }
         assert!(file("/../Cargo.toml").is_none());
     }

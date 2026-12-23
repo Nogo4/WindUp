@@ -15,14 +15,14 @@ use windup::preview::{self, Picture, Preview, Readings};
 use windup::render::{Rect, Screen};
 use windup::sources;
 
-use crate::document::{Document, Key};
+use crate::document::{Document, Edit, Key};
 use crate::{dialog, runner};
 
 /// More would not be seen, and takes long to draw.
 const MAX_SCALE: f32 = 4.0;
 
 pub struct Request {
-    /// `/api`, `/preview` or `/wallpaper/<number of the monitor>`.
+    /// `/api`, `/preview`, `/fonts` or `/wallpaper/<number of the monitor>`.
     pub path: String,
     pub body: Vec<u8>,
     pub respond: Box<dyn FnOnce(Response) + Send>,
@@ -38,22 +38,30 @@ pub struct Response {
 #[serde(tag = "op", rename_all = "kebab-case")]
 enum Operation {
     State,
-    Set {
-        path: Vec<Key>,
-        value: Json,
+    Edit {
+        edits: Vec<Edit>,
         /// The edits of one gesture are undone together.
         gesture: Option<String>,
     },
-    Add {
-        list: String,
+    /// Add an entry to a list, at the end without an `index`.
+    Insert {
+        list: Vec<Key>,
+        index: Option<usize>,
         entry: Map<String, Json>,
     },
-    Remove {
-        path: Vec<Key>,
+    /// Put an entry of a list before the one at `index` in `list`.
+    Move {
+        from: Vec<Key>,
+        list: Vec<Key>,
+        index: usize,
     },
-    /// Ask for a picture, for this entry of `wallpapers` or for a new one.
-    PickWallpaper {
-        index: Option<usize>,
+    RenameVariable {
+        old: String,
+        new: String,
+    },
+    /// Ask for a picture, and write it at this path or in a new entry of `wallpapers`.
+    PickPicture {
+        path: Option<Vec<Key>>,
     },
     /// The whole file, as typed.
     Text {
@@ -126,6 +134,12 @@ impl Worker {
                 body: self.draw(body),
             };
         }
+        if path == "/fonts" {
+            return Response {
+                kind: "application/json",
+                body: self.fonts(),
+            };
+        }
         if let Some(number) = path.strip_prefix("/wallpaper/") {
             return Response {
                 // The browser finds out by itself which kind of picture it is.
@@ -155,28 +169,28 @@ impl Worker {
         let document = &mut self.document;
         match operation {
             Operation::State => Ok(()),
-            Operation::Set {
-                path,
-                value,
-                gesture,
-            } => document.set(&path, &value, gesture),
-            Operation::Add { list, entry } => document.add(&list, &entry),
-            Operation::Remove { path } => document.remove(&path),
-            Operation::PickWallpaper { index } => {
+            Operation::Edit { edits, gesture } => document.edit(&edits, gesture),
+            Operation::Insert { list, index, entry } => document.insert(&list, index, &entry),
+            Operation::Move { from, list, index } => document.relocate(&from, &list, index),
+            Operation::RenameVariable { old, new } => document.rename_variable(&old, &new),
+            Operation::PickPicture { path } => {
                 let Some(file) = dialog::pick_picture()? else {
                     return Ok(());
                 };
                 let file = json!(written_path(&file, &document.folder()));
-                match index {
-                    Some(index) => {
-                        let path = [
-                            Key::Name("wallpapers".into()),
-                            Key::Index(index),
-                            Key::Name("file".into()),
-                        ];
-                        document.set(&path, &file, None)
-                    }
-                    None => document.add("wallpapers", &Map::from_iter([("file".into(), file)])),
+                match path {
+                    Some(path) => document.edit(
+                        &[Edit {
+                            path,
+                            value: Some(file),
+                        }],
+                        None,
+                    ),
+                    None => document.insert(
+                        &[Key::Name("wallpapers".into())],
+                        None,
+                        &Map::from_iter([("file".into(), file)]),
+                    ),
                 }
             }
             Operation::Text { text, gesture } => {
@@ -245,10 +259,7 @@ impl Worker {
     fn draw(&mut self, body: &[u8]) -> anyhow::Result<Vec<u8>> {
         let drawing: Drawing = serde_json::from_slice(body).context("reading the request")?;
         let monitor = monitor(drawing.monitor)?;
-        let preview = match &mut self.preview {
-            Some(preview) => preview,
-            none => none.insert(Preview::new(self.document.folder())?),
-        };
+        let text = self.document.text().to_owned();
         let readings = Readings {
             cpu: drawing.cpu.min(100),
             memory: drawing.memory.min(100),
@@ -256,14 +267,25 @@ impl Worker {
             playing: drawing.playing,
             notification: drawing.notification,
         };
-        let pictures = preview.draw(
-            load::parse(self.document.text()),
+        let pictures = self.preview()?.draw(
+            load::parse(&text),
             drawing.monitor,
             &monitor,
             drawing.scale.clamp(0.1, MAX_SCALE),
             &readings,
         );
         pack(&pictures)
+    }
+
+    fn preview(&mut self) -> anyhow::Result<&mut Preview> {
+        match &mut self.preview {
+            Some(preview) => Ok(preview),
+            none => Ok(none.insert(Preview::new(self.document.folder())?)),
+        }
+    }
+
+    fn fonts(&mut self) -> anyhow::Result<Vec<u8>> {
+        Ok(serde_json::to_vec(&self.preview()?.fonts()?)?)
     }
 
     fn wallpaper(&self, number: &str) -> anyhow::Result<Vec<u8>> {
@@ -299,6 +321,11 @@ fn pack(pictures: &[Picture]) -> anyhow::Result<Vec<u8>> {
             json!({
                 "id": picture.id,
                 "frame": rect(picture.frame),
+                "blocks": picture
+                    .blocks
+                    .iter()
+                    .map(|(path, at)| json!([path, rect(*at)]))
+                    .collect::<Vec<_>>(),
                 "bounds": rect(picture.bounds),
                 "size": picture.size,
             })
@@ -328,7 +355,7 @@ mod tests {
         let picture = Picture {
             id: "bar".into(),
             frame: rect,
-            blocks: Vec::new(),
+            blocks: vec![(vec![0, 2], rect)],
             bounds: rect,
             size: (1, 1),
             pixels: vec![9, 8, 7, 6],
@@ -340,7 +367,7 @@ mod tests {
             header,
             json!([{
                 "id": "bar", "frame": [1.0, 2.0, 3.0, 4.0], "bounds": [1.0, 2.0, 3.0, 4.0],
-                "size": [1, 1],
+                "blocks": [[[0, 2], [1.0, 2.0, 3.0, 4.0]]], "size": [1, 1],
             }])
         );
         assert_eq!(packed[4 + length..], [9, 8, 7, 6]);
@@ -358,9 +385,9 @@ mod tests {
     fn reads_the_operations_of_the_page() {
         let read = |text: &str| serde_json::from_str::<Operation>(text);
         assert!(matches!(
-            read(r#"{"op":"set","path":["cards",0,"radius"],"value":4}"#),
-            Ok(Operation::Set { path, .. })
-                if path == [Key::Name("cards".into()), Key::Index(0), Key::Name("radius".into())]
+            read(r#"{"op":"edit","edits":[{"path":["cards",0,"radius"],"value":4}]}"#),
+            Ok(Operation::Edit { edits, .. })
+                if edits[0].path == [Key::Name("cards".into()), Key::Index(0), Key::Name("radius".into())]
         ));
         assert!(matches!(
             read(r#"{"op":"restart"}"#),

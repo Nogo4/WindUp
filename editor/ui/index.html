@@ -17,6 +17,7 @@
   </div>
   <nav class="tabs" role="tablist" aria-label="Views">
     <button role="tab" id="tab-desktop" data-tab="desktop">Desktop</button>
+    <button role="tab" id="tab-look" data-tab="look">Look</button>
     <button role="tab" id="tab-file" data-tab="file">File</button>
   </nav>
   <div class="actions">
@@ -34,7 +35,7 @@
 <main id="desktop-view" role="tabpanel" aria-labelledby="tab-desktop">
   <aside class="side">
     <div class="side-title">
-      <h2>On this desktop</h2>
+      <h2 id="list-title">On this desktop</h2>
       <button class="add" id="add" title="Add something" aria-label="Add something" aria-haspopup="menu"><i class="icon">add</i></button>
     </div>
     <div class="elements" id="elements"></div>
@@ -56,7 +57,8 @@
           <img class="wallpaper" id="wallpaper" alt="" hidden>
           <div id="layers"></div>
           <div class="outline" id="hovered" hidden></div>
-          <div class="outline selected" id="outline" hidden></div>
+          <div id="guides"></div>
+          <div class="outline selected" id="outline" hidden><span class="size" id="size" hidden></span></div>
         </div>
       </div>
       <section class="quick" id="quick" aria-label="Quick settings" hidden></section>
@@ -78,6 +80,8 @@
   </div>
 </main>
 
+<div class="drop" id="drop" hidden></div>
+<section class="paint" id="paint" aria-label="Color" hidden></section>
 <div class="menu" id="menu" role="menu" hidden></div>
 <div class="toast" id="toast" role="alert" hidden></div>
 <dialog id="closing">
