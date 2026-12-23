@@ -1,0 +1,283 @@
+//! The editor of WindUp: a window whose page shows the config as it will look, and changes it.
+//!
+//! The page (`ui/`) only draws the interface. Everything it knows and does goes through
+//! `worker`, which holds the file.
+
+#![windows_subsystem = "windows"]
+
+mod dialog;
+mod document;
+mod runner;
+mod worker;
+
+use std::path::PathBuf;
+use std::sync::mpsc::Sender;
+
+use anyhow::{Context, bail};
+use tao::dpi::LogicalSize;
+use tao::event::{Event, WindowEvent};
+use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
+use tao::platform::windows::WindowBuilderExtWindows;
+use tao::window::{Icon, ResizeDirection, Window, WindowBuilder};
+use windows::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
+use windows::core::{HSTRING, w};
+use windup::config;
+use windup::platform::display;
+use wry::http::{self, StatusCode, header};
+use wry::{NewWindowResponse, RequestAsyncResponder, WebContext, WebViewBuilder};
+
+use worker::{Request, Response};
+
+const ORIGIN: &str = "http://windup.localhost/";
+/// The logo, 64 × 64 pixels, as red, green, blue, alpha.
+const ICON: &[u8] = include_bytes!("../ui/icon.rgba");
+
+/// What the page asks of the window, which has no title bar of its own.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Command {
+    Drag,
+    Resize(ResizeDirection),
+    Minimize,
+    Maximize,
+    /// The user was asked about closing, and prefers to go on.
+    Stay,
+    Quit,
+}
+
+fn main() {
+    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
+    if let Err(e) = run() {
+        log::error!("{e:#}");
+        let text = HSTRING::from(format!("{e:#}"));
+        unsafe { MessageBoxW(None, &text, w!("WindUp Editor"), MB_OK | MB_ICONERROR) };
+    }
+}
+
+fn run() -> anyhow::Result<()> {
+    let config = config_path(std::env::args().skip(1))?;
+    display::init_dpi_awareness();
+    let requests = worker::start(config)?;
+
+    let events = EventLoopBuilder::<Command>::with_user_event().build();
+    let window = WindowBuilder::new()
+        .with_title("WindUp Editor")
+        .with_inner_size(LogicalSize::new(1440.0, 900.0))
+        .with_min_inner_size(LogicalSize::new(960.0, 620.0))
+        .with_decorations(false)
+        .with_undecorated_shadow(true)
+        .with_window_icon(Icon::from_rgba(ICON.to_vec(), 64, 64).ok())
+        .build(&events)
+        .context("creating the window")?;
+    let mut context = WebContext::new(Some(runner::data_folder()?.join("editor")));
+    let view = WebViewBuilder::new_with_web_context(&mut context)
+        .with_asynchronous_custom_protocol("windup".into(), move |_, request, responder| {
+            serve(&requests, request, responder)
+        })
+        .with_ipc_handler(forward(events.create_proxy()))
+        .with_navigation_handler(|url| url.starts_with(ORIGIN))
+        .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
+        .with_hotkeys_zoom(false)
+        .with_devtools(cfg!(debug_assertions))
+        .with_background_color((0xe6, 0xec, 0xf3, 0xff))
+        .with_url(ORIGIN)
+        .build(&window)
+        .context("WebView2, which Windows 11 includes, did not start")?;
+
+    let mut closing = false;
+    events.run(move |event, _, flow| {
+        *flow = ControlFlow::Wait;
+        match event {
+            Event::UserEvent(Command::Quit) => *flow = ControlFlow::Exit,
+            Event::UserEvent(Command::Stay) => closing = false,
+            Event::UserEvent(command) => control(&window, command),
+            // Alt+F4 or the taskbar. The page asks about the changes that are not applied; asked
+            // a second time, the page may be stuck.
+            Event::WindowEvent {
+                event: WindowEvent::CloseRequested,
+                ..
+            } => {
+                if closing || view.evaluate_script("askToClose()").is_err() {
+                    *flow = ControlFlow::Exit;
+                }
+                closing = true;
+            }
+            Event::WindowEvent {
+                event: WindowEvent::Resized(_),
+                ..
+            } => {
+                let script = format!(
+                    "document.documentElement.classList.toggle('maximized', {})",
+                    window.is_maximized()
+                );
+                let _ = view.evaluate_script(&script);
+            }
+            _ => {}
+        }
+    })
+}
+
+/// `--config <path>`, as WindUp itself, or the usual file.
+fn config_path(mut args: impl Iterator<Item = String>) -> anyhow::Result<PathBuf> {
+    match args.next().as_deref() {
+        None => config::default_path(),
+        Some("--config") => {
+            let path = args.next().context("--config needs a path")?;
+            // WindUp may start in another folder.
+            Ok(std::path::absolute(path)?)
+        }
+        Some(other) => bail!("unknown argument `{other}` (usage: windup-editor [--config <path>])"),
+    }
+}
+
+fn control(window: &Window, command: Command) {
+    let result = match command {
+        Command::Drag => window.drag_window(),
+        Command::Resize(direction) => window.drag_resize_window(direction),
+        Command::Minimize => {
+            window.set_minimized(true);
+            Ok(())
+        }
+        Command::Maximize => {
+            window.set_maximized(!window.is_maximized());
+            Ok(())
+        }
+        Command::Stay | Command::Quit => Ok(()),
+    };
+    if let Err(e) = result {
+        log::warn!("{command:?}: {e}");
+    }
+}
+
+fn forward(proxy: EventLoopProxy<Command>) -> impl Fn(http::Request<String>) {
+    move |request| match command(request.body()) {
+        Some(command) => {
+            let _ = proxy.send_event(command);
+        }
+        None => log::warn!("unknown command {}", request.body()),
+    }
+}
+
+fn command(name: &str) -> Option<Command> {
+    use ResizeDirection::*;
+    Some(match name {
+        "drag" => Command::Drag,
+        "minimize" => Command::Minimize,
+        "maximize" => Command::Maximize,
+        "stay" => Command::Stay,
+        "quit" => Command::Quit,
+        "resize-n" => Command::Resize(North),
+        "resize-s" => Command::Resize(South),
+        "resize-e" => Command::Resize(East),
+        "resize-w" => Command::Resize(West),
+        "resize-ne" => Command::Resize(NorthEast),
+        "resize-nw" => Command::Resize(NorthWest),
+        "resize-se" => Command::Resize(SouthEast),
+        "resize-sw" => Command::Resize(SouthWest),
+        _ => return None,
+    })
+}
+
+/// The files of the page are in the program; the rest is up to the worker.
+fn serve(
+    requests: &Sender<Request>,
+    request: http::Request<Vec<u8>>,
+    responder: RequestAsyncResponder,
+) {
+    let path = request.uri().path().to_owned();
+    if let Some((kind, bytes)) = file(&path) {
+        return responder.respond(response(StatusCode::OK, kind, bytes.to_vec()));
+    }
+    let known = matches!(path.as_str(), "/api" | "/preview") || path.starts_with("/wallpaper/");
+    if !known {
+        return responder.respond(response(StatusCode::NOT_FOUND, "text/plain", Vec::new()));
+    }
+    let request = Request {
+        path,
+        body: request.into_body(),
+        respond: Box::new(move |Response { kind, body }| {
+            responder.respond(match body {
+                Ok(bytes) => response(StatusCode::OK, kind, bytes),
+                Err(e) => response(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "text/plain; charset=utf-8",
+                    format!("{e:#}").into_bytes(),
+                ),
+            })
+        }),
+    };
+    if requests.send(request).is_err() {
+        log::error!("the worker is gone");
+    }
+}
+
+fn response(status: StatusCode, kind: &str, body: Vec<u8>) -> http::Response<Vec<u8>> {
+    let mut response = http::Response::new(body);
+    *response.status_mut() = status;
+    if let Ok(kind) = kind.parse() {
+        response.headers_mut().insert(header::CONTENT_TYPE, kind);
+    }
+    let no_store = header::HeaderValue::from_static("no-store");
+    response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, no_store);
+    response
+}
+
+fn file(path: &str) -> Option<(&'static str, &'static [u8])> {
+    Some(match path {
+        "/" => (
+            "text/html; charset=utf-8",
+            include_bytes!("../ui/index.html"),
+        ),
+        "/style.css" => ("text/css; charset=utf-8", include_bytes!("../ui/style.css")),
+        "/app.js" => (
+            "text/javascript; charset=utf-8",
+            include_bytes!("../ui/app.js"),
+        ),
+        "/fields.js" => (
+            "text/javascript; charset=utf-8",
+            include_bytes!("../ui/fields.js"),
+        ),
+        "/logo.png" => ("image/png", include_bytes!("../../assets/logo.png")),
+        "/fonts/hanken-grotesk.woff2" => (
+            "font/woff2",
+            include_bytes!("../ui/fonts/hanken-grotesk.woff2"),
+        ),
+        "/fonts/material-symbols.woff2" => (
+            "font/woff2",
+            include_bytes!("../ui/fonts/material-symbols.woff2"),
+        ),
+        _ => return None,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn takes_the_config_of_the_command_line() {
+        let path = |args: &[&str]| config_path(args.iter().map(|arg| arg.to_string()));
+        assert!(path(&["--config", "a.toml"]).unwrap().is_absolute());
+        assert!(path(&["--config"]).is_err());
+        assert!(path(&["a.toml"]).is_err());
+    }
+
+    #[test]
+    fn knows_the_commands_of_the_page() {
+        assert_eq!(command("drag"), Some(Command::Drag));
+        assert_eq!(
+            command("resize-se"),
+            Some(Command::Resize(ResizeDirection::SouthEast))
+        );
+        assert_eq!(command("format"), None);
+    }
+
+    #[test]
+    fn the_page_is_in_the_program() {
+        for path in ["/", "/app.js", "/fields.js", "/style.css", "/logo.png"] {
+            assert!(file(path).is_some_and(|(_, bytes)| !bytes.is_empty()));
+        }
+        assert!(file("/../Cargo.toml").is_none());
+    }
+}

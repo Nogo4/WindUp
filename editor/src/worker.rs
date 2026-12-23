@@ -1,0 +1,370 @@
+//! Answers what the page asks for, one request after the other, on a thread of its own: drawing
+//! and restarting WindUp would freeze the window.
+
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{Receiver, Sender, channel};
+
+use anyhow::Context;
+use serde::Deserialize;
+use serde_json::{Map, Value as Json, json};
+use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
+use windup::config::load;
+use windup::model::Monitor;
+use windup::platform::display;
+use windup::preview::{self, Picture, Preview, Readings};
+use windup::render::{Rect, Screen};
+use windup::sources;
+
+use crate::document::{Document, Key};
+use crate::{dialog, runner};
+
+/// More would not be seen, and takes long to draw.
+const MAX_SCALE: f32 = 4.0;
+
+pub struct Request {
+    /// `/api`, `/preview` or `/wallpaper/<number of the monitor>`.
+    pub path: String,
+    pub body: Vec<u8>,
+    pub respond: Box<dyn FnOnce(Response) + Send>,
+}
+
+pub struct Response {
+    pub kind: &'static str,
+    pub body: anyhow::Result<Vec<u8>>,
+}
+
+/// What the page can do. Each answers with the new state.
+#[derive(Deserialize)]
+#[serde(tag = "op", rename_all = "kebab-case")]
+enum Operation {
+    State,
+    Set {
+        path: Vec<Key>,
+        value: Json,
+        /// The edits of one gesture are undone together.
+        gesture: Option<String>,
+    },
+    Add {
+        list: String,
+        entry: Map<String, Json>,
+    },
+    Remove {
+        path: Vec<Key>,
+    },
+    /// Ask for a picture, for this entry of `wallpapers` or for a new one.
+    PickWallpaper {
+        index: Option<usize>,
+    },
+    /// The whole file, as typed.
+    Text {
+        text: String,
+        gesture: Option<String>,
+    },
+    Undo,
+    Redo,
+    /// Read the file again, and forget the changes.
+    Reload,
+    /// Save, then start WindUp again with the new config.
+    Apply,
+    Start,
+    Stop,
+    Restart,
+}
+
+#[derive(Deserialize)]
+struct Drawing {
+    /// From 1, left to right.
+    monitor: usize,
+    /// Pixels per DIP of the monitor.
+    scale: f32,
+    cpu: u8,
+    memory: u8,
+    volume: u8,
+    playing: bool,
+    notification: bool,
+}
+
+/// Starts the thread. It ends when the sender is dropped.
+pub fn start(config: PathBuf) -> anyhow::Result<Sender<Request>> {
+    let document = Document::open(config)?;
+    let (sender, requests) = channel();
+    std::thread::Builder::new()
+        .name("worker".into())
+        .spawn(move || run(document, requests))?;
+    Ok(sender)
+}
+
+fn run(document: Document, requests: Receiver<Request>) {
+    // The shell, which reads the icons and the wallpaper, wants a single-threaded apartment.
+    if let Err(e) = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.ok() {
+        log::error!("CoInitializeEx: {e}");
+    }
+    let mut worker = Worker {
+        document,
+        preview: None,
+    };
+    for request in requests {
+        let response = worker.answer(&request.path, &request.body);
+        if let Err(e) = &response.body {
+            log::error!("{}: {e:#}", request.path);
+        }
+        (request.respond)(response);
+    }
+}
+
+struct Worker {
+    document: Document,
+    /// Made for the first picture: reading the icons takes a moment.
+    preview: Option<Preview>,
+}
+
+impl Worker {
+    fn answer(&mut self, path: &str, body: &[u8]) -> Response {
+        if path == "/preview" {
+            return Response {
+                kind: "application/octet-stream",
+                body: self.draw(body),
+            };
+        }
+        if let Some(number) = path.strip_prefix("/wallpaper/") {
+            return Response {
+                // The browser finds out by itself which kind of picture it is.
+                kind: "image/*",
+                body: self.wallpaper(number),
+            };
+        }
+        Response {
+            kind: "application/json",
+            body: self.operate(body),
+        }
+    }
+
+    /// The new state, with an `error` if the operation failed.
+    fn operate(&mut self, body: &[u8]) -> anyhow::Result<Vec<u8>> {
+        let operation = serde_json::from_slice(body).context("reading the request")?;
+        let error = self.run(operation).err().map(|e| format!("{e:#}"));
+        if let Some(error) = &error {
+            log::warn!("{error}");
+        }
+        let mut state = self.state();
+        state["error"] = json!(error);
+        Ok(serde_json::to_vec(&state)?)
+    }
+
+    fn run(&mut self, operation: Operation) -> anyhow::Result<()> {
+        let document = &mut self.document;
+        match operation {
+            Operation::State => Ok(()),
+            Operation::Set {
+                path,
+                value,
+                gesture,
+            } => document.set(&path, &value, gesture),
+            Operation::Add { list, entry } => document.add(&list, &entry),
+            Operation::Remove { path } => document.remove(&path),
+            Operation::PickWallpaper { index } => {
+                let Some(file) = dialog::pick_picture()? else {
+                    return Ok(());
+                };
+                let file = json!(written_path(&file, &document.folder()));
+                match index {
+                    Some(index) => {
+                        let path = [
+                            Key::Name("wallpapers".into()),
+                            Key::Index(index),
+                            Key::Name("file".into()),
+                        ];
+                        document.set(&path, &file, None)
+                    }
+                    None => document.add("wallpapers", &Map::from_iter([("file".into(), file)])),
+                }
+            }
+            Operation::Text { text, gesture } => {
+                document.write(text, gesture);
+                Ok(())
+            }
+            Operation::Undo => {
+                document.undo();
+                Ok(())
+            }
+            Operation::Redo => {
+                document.redo();
+                Ok(())
+            }
+            Operation::Reload => {
+                *document = Document::open(document.path().to_path_buf())?;
+                // The pictures and the pins may have changed too.
+                self.preview = None;
+                Ok(())
+            }
+            Operation::Apply => {
+                document.save(sources::now())?;
+                self.restart().context("saved, but not applied")
+            }
+            Operation::Start => runner::start(self.document.path()),
+            Operation::Stop => runner::stop(),
+            Operation::Restart => self.restart(),
+        }
+    }
+
+    fn restart(&self) -> anyhow::Result<()> {
+        runner::stop()?;
+        runner::start(self.document.path())
+    }
+
+    fn state(&self) -> Json {
+        let document = &self.document;
+        let monitors: Vec<Json> = (1..)
+            .zip(display::monitors_left_to_right())
+            .map(|(number, monitor)| {
+                let Rect { width, height, .. } = Screen::of(&monitor).bounds;
+                json!({
+                    "number": number,
+                    "name": monitor.name,
+                    "primary": monitor.primary,
+                    "width": width,
+                    "height": height,
+                })
+            })
+            .collect();
+        json!({
+            "path": document.path(),
+            "text": document.text(),
+            "raw": document.raw(),
+            "config": document.resolved(),
+            "errors": load::parse(document.text()).errors,
+            "changes": document.changes(),
+            "canUndo": document.can_undo(),
+            "canRedo": document.can_redo(),
+            "changedOutside": document.changed_outside(),
+            "running": runner::is_running(),
+            "monitors": monitors,
+        })
+    }
+
+    fn draw(&mut self, body: &[u8]) -> anyhow::Result<Vec<u8>> {
+        let drawing: Drawing = serde_json::from_slice(body).context("reading the request")?;
+        let monitor = monitor(drawing.monitor)?;
+        let preview = match &mut self.preview {
+            Some(preview) => preview,
+            none => none.insert(Preview::new(self.document.folder())?),
+        };
+        let readings = Readings {
+            cpu: drawing.cpu.min(100),
+            memory: drawing.memory.min(100),
+            volume: drawing.volume.min(100),
+            playing: drawing.playing,
+            notification: drawing.notification,
+        };
+        let pictures = preview.draw(
+            load::parse(self.document.text()),
+            drawing.monitor,
+            &monitor,
+            drawing.scale.clamp(0.1, MAX_SCALE),
+            &readings,
+        );
+        pack(&pictures)
+    }
+
+    fn wallpaper(&self, number: &str) -> anyhow::Result<Vec<u8>> {
+        let number = number.parse().context("not a monitor")?;
+        let config = load::parse(self.document.text()).config;
+        let file = preview::wallpaper(&config, &self.document.folder(), number, &monitor(number)?)
+            .context("no wallpaper")?;
+        std::fs::read(&file).with_context(|| format!("reading {}", file.display()))
+    }
+}
+
+/// How a file is written in the config: from its folder when it is inside, with `/` that need no
+/// escaping.
+fn written_path(file: &Path, folder: &Path) -> String {
+    let file = file.strip_prefix(folder).unwrap_or(file);
+    file.to_string_lossy().replace('\\', "/")
+}
+
+fn monitor(number: usize) -> anyhow::Result<Monitor> {
+    number
+        .checked_sub(1)
+        .and_then(|index| display::monitors_left_to_right().into_iter().nth(index))
+        .with_context(|| format!("no monitor {number}"))
+}
+
+/// The length of a JSON header (4 bytes, little-endian), the header, then the pixels of each
+/// picture in its order.
+fn pack(pictures: &[Picture]) -> anyhow::Result<Vec<u8>> {
+    let rect = |r: Rect| json!([r.x, r.y, r.width, r.height]);
+    let header: Vec<Json> = pictures
+        .iter()
+        .map(|picture| {
+            json!({
+                "id": picture.id,
+                "frame": rect(picture.frame),
+                "bounds": rect(picture.bounds),
+                "size": picture.size,
+            })
+        })
+        .collect();
+    let header = serde_json::to_vec(&header)?;
+    let mut packed = u32::try_from(header.len())?.to_le_bytes().to_vec();
+    packed.extend(header);
+    for picture in pictures {
+        packed.extend(&picture.pixels);
+    }
+    Ok(packed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pictures_follow_their_description() {
+        let rect = Rect {
+            x: 1.0,
+            y: 2.0,
+            width: 3.0,
+            height: 4.0,
+        };
+        let picture = Picture {
+            id: "bar".into(),
+            frame: rect,
+            bounds: rect,
+            size: (1, 1),
+            pixels: vec![9, 8, 7, 6],
+        };
+        let packed = pack(&[picture]).unwrap();
+        let length = u32::from_le_bytes(packed[..4].try_into().unwrap()) as usize;
+        let header: Json = serde_json::from_slice(&packed[4..4 + length]).unwrap();
+        assert_eq!(
+            header,
+            json!([{
+                "id": "bar", "frame": [1.0, 2.0, 3.0, 4.0], "bounds": [1.0, 2.0, 3.0, 4.0],
+                "size": [1, 1],
+            }])
+        );
+        assert_eq!(packed[4 + length..], [9, 8, 7, 6]);
+    }
+
+    #[test]
+    fn files_next_to_the_config_are_written_from_there() {
+        let folder = Path::new(r"C:\me\windup");
+        let written = |file: &str| written_path(Path::new(file), folder);
+        assert_eq!(written(r"C:\me\windup\pictures\a.png"), "pictures/a.png");
+        assert_eq!(written(r"D:\a.png"), "D:/a.png");
+    }
+
+    #[test]
+    fn reads_the_operations_of_the_page() {
+        let read = |text: &str| serde_json::from_str::<Operation>(text);
+        assert!(matches!(
+            read(r#"{"op":"set","path":["cards",0,"radius"],"value":4}"#),
+            Ok(Operation::Set { path, .. })
+                if path == [Key::Name("cards".into()), Key::Index(0), Key::Name("radius".into())]
+        ));
+        assert!(matches!(
+            read(r#"{"op":"restart"}"#),
+            Ok(Operation::Restart)
+        ));
+        assert!(read(r#"{"op":"format-disk"}"#).is_err());
+    }
+}

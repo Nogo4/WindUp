@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'">
+<title>WindUp Editor</title>
+<link rel="icon" href="logo.png">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<header class="titlebar" id="titlebar">
+  <div class="identity">
+    <span class="logo"><img src="logo.png" alt=""></span>
+    <strong>My desktop</strong>
+    <span class="file" id="file-name"></span>
+  </div>
+  <nav class="tabs" role="tablist" aria-label="Views">
+    <button role="tab" id="tab-desktop" data-tab="desktop">Desktop</button>
+    <button role="tab" id="tab-file" data-tab="file">File</button>
+  </nav>
+  <div class="actions">
+    <button class="tool" id="undo" title="Undo (Ctrl+Z)" aria-label="Undo"><i class="icon">undo</i></button>
+    <button class="tool" id="redo" title="Redo (Ctrl+Y)" aria-label="Redo"><i class="icon">redo</i></button>
+    <button class="primary" id="apply">Apply</button>
+    <div class="window">
+      <button data-window="minimize" aria-label="Minimize"><i class="icon">remove</i></button>
+      <button data-window="maximize" aria-label="Maximize"><i class="icon" id="maximize-icon">crop_square</i></button>
+      <button data-window="close" class="close" aria-label="Close"><i class="icon">close</i></button>
+    </div>
+  </div>
+</header>
+
+<main id="desktop-view" role="tabpanel" aria-labelledby="tab-desktop">
+  <aside class="side">
+    <div class="side-title">
+      <h2>On this desktop</h2>
+      <button class="add" id="add" title="Add something" aria-label="Add something" aria-haspopup="menu"><i class="icon">add</i></button>
+    </div>
+    <div class="elements" id="elements"></div>
+    <section class="status" id="status" aria-live="polite"></section>
+  </aside>
+  <section class="work">
+    <div class="displays">
+      <div id="displays"></div>
+      <div class="zoom">
+        <button id="zoom-out" aria-label="Zoom out"><i class="icon">remove</i></button>
+        <button id="zoom-value" title="Fit to the window"></button>
+        <button id="zoom-in" aria-label="Zoom in"><i class="icon">add</i></button>
+      </div>
+    </div>
+    <div class="notices" id="notices"></div>
+    <div class="stage" id="stage">
+      <div class="scroller" id="scroller">
+        <div class="desktop" id="desktop">
+          <img class="wallpaper" id="wallpaper" alt="" hidden>
+          <div id="layers"></div>
+          <div class="outline" id="hovered" hidden></div>
+          <div class="outline selected" id="outline" hidden></div>
+        </div>
+      </div>
+      <section class="quick" id="quick" aria-label="Quick settings" hidden></section>
+    </div>
+    <section class="readings" id="readings" aria-label="Try the readings"></section>
+  </section>
+  <aside class="inspector" id="inspector" aria-label="All settings" hidden></aside>
+</main>
+
+<main id="file-view" role="tabpanel" aria-labelledby="tab-file" hidden>
+  <div class="file-head">
+    <h2 id="file-path"></h2>
+    <button class="secondary" id="reload" title="Read the file again and forget the changes that are not applied"><i class="icon">refresh</i>Reload from disk</button>
+  </div>
+  <div class="notices" id="file-notices"></div>
+  <div class="code">
+    <pre id="lines" aria-hidden="true"></pre>
+    <textarea id="text" spellcheck="false" autocomplete="off" wrap="off" aria-label="The config file"></textarea>
+  </div>
+</main>
+
+<div class="menu" id="menu" role="menu" hidden></div>
+<div class="toast" id="toast" role="alert" hidden></div>
+<dialog id="closing">
+  <h2>Close without applying?</h2>
+  <p>Your changes are not in the file yet. Closing now loses them.</p>
+  <div class="dialog-actions">
+    <button class="secondary" value="discard">Close and lose them</button>
+    <button class="secondary" value="stay">Keep editing</button>
+    <button class="primary" value="apply">Apply and close</button>
+  </div>
+</dialog>
+</body>
+</html>

@@ -1,8 +1,14 @@
+[workspace]
+members = ["editor"]
+# `cargo build` builds both programs: the editor starts the `windup.exe` next to it.
+default-members = [".", "editor"]
+
 [package]
 name = "windup"
 version = "0.1.0"
 edition = "2024"
 license = "MIT"
+default-run = "windup"
 
 [dependencies]
 anyhow = "1.0.104"
