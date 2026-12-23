@@ -235,7 +235,7 @@ The clock, notifications, widgets and cards sit at a `position`: `"top-left"`, `
 `"top-right"`, `"bottom-left"`, `"bottom-center"` or `"bottom-right"`. `margin` is the distance to
 the screen edges.
 
-Widgets and cards also accept `offset = [x, y]`, which moves them right and down from there.
+`offset = [x, y]` moves them right and down from there, or left and up with negative numbers.
 Elements do not push each other away, so use it to place several of them in the same corner:
 
 ```toml
@@ -719,7 +719,7 @@ position = "top-center"
 | Key | Default | Meaning |
 |---|---|---|
 | `format` | `"%H:%M:%S"` | `%H` hours, `%M` minutes, `%S` seconds, `%%` a percent sign |
-| `monitors`, `position`, `margin` | primary, `"top-center"`, `12` | [Where it is](#monitors-and-position) |
+| `monitors`, `position`, `margin`, `offset` | primary, `"top-center"`, `12`, `[0, 0]` | [Where it is](#monitors-and-position) |
 | `width` | `"auto"` | A number or `"auto"` |
 | `height` | `40` | A number or `"auto"` |
 | `padding` | `24` | Space around the time, for `"auto"` sizes |
@@ -747,7 +747,7 @@ turn on Do not disturb in Windows.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `monitors`, `position`, `margin` | primary, `"top-right"`, `12` | [Where they are](#monitors-and-position) |
+| `monitors`, `position`, `margin`, `offset` | primary, `"top-right"`, `12`, `[0, 0]` | [Where they are](#monitors-and-position) |
 | `duration` | `5` | Seconds on screen; `0` keeps a notification until you dismiss it in Windows |
 | `max` | `3` | How many are shown at once |
 | `width` | `"auto"` | A number, or `"auto"` for 360 |

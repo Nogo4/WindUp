@@ -15,6 +15,8 @@ pub struct ClockConfig {
     pub position: Position,
     #[serde(deserialize_with = "non_negative")]
     pub margin: f32,
+    /// Moves it from there: right, down.
+    pub offset: [f32; 2],
     /// `auto`: as wide as the time, plus the padding.
     #[serde(deserialize_with = "length")]
     pub width: Length,
@@ -42,6 +44,7 @@ impl Default for ClockConfig {
             monitors: Monitors::primary(),
             position: Position::TopCenter,
             margin: 12.0,
+            offset: [0.0, 0.0],
             width: Length::Auto,
             height: Length::Fixed(40.0),
             padding: 24.0,

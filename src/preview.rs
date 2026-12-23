@@ -409,6 +409,19 @@ mod tests {
     }
 
     #[test]
+    fn the_clock_and_the_notifications_can_be_moved() {
+        let place = |text: &str| {
+            let frame = draw(text, &READINGS)[0].frame;
+            (frame.x, frame.y)
+        };
+        for name in ["clock", "notifications"] {
+            let at = format!("[{name}]\nposition = \"top-left\"\nmargin = 0\n");
+            assert_eq!(place(&at), (0.0, 0.0));
+            assert_eq!(place(&format!("{at}offset = [30, 40]\n")), (30.0, 40.0));
+        }
+    }
+
+    #[test]
     fn the_readings_change_the_picture() {
         let text = "[[widgets]]\nkind = \"cpu\"\n";
         let busy = Readings {
