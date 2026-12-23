@@ -60,6 +60,7 @@ name to read its config. The [examples guide](examples/README.md) explains how t
   Bluetooth, battery, media, keyboard and time.
 - **Workspaces**: numbered workspaces on each monitor, with animated switching and special
   workspaces that open on top of the others.
+- **Launcher**: press `Win+A`, type part of a name and open the application.
 - **Shortcuts**: move, resize and place windows, switch workspaces, toggle the bar, or turn off
   Windows shortcuts you do not want.
 - **Notifications**: application notifications drawn in your own style.

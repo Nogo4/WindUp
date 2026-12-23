@@ -13,6 +13,7 @@ shared by the whole file, then covers each section.
 - [Cards](#cards): `[[cards]]`
 - [Clock](#clock): `[clock]`
 - [Notifications](#notifications): `[notifications]`
+- [Launcher](#launcher): `[launcher]`
 - [Workspaces](#workspaces): `[workspaces]`
 - [Wallpapers](#wallpapers): `[[wallpapers]]`
 - [Shortcuts](#shortcuts): `[[binds]]` and `[shortcuts]`
@@ -757,6 +758,45 @@ turn on Do not disturb in Windows.
 | `border`, `border_width` | none, `1` | Paint and thickness |
 | `shadow` | none | [Shadow](#shadows) |
 | `font` | Segoe UI, 14, 600 | [Font](#fonts). The weight is that of the title. |
+
+## Launcher
+
+A search box over your installed applications, opened with `Win+A`:
+
+```toml
+[launcher]
+keys = "Win+A"
+```
+
+Type part of a name and press `Enter`. The initials work too (`vsc` for Visual Studio Code), and
+accents do not matter. `Up`, `Down`, `PageUp`, `PageDown` and the wheel move through the list,
+`Ctrl+Backspace` erases a word. `Escape`, a click elsewhere or the shortcut again closes it. It
+opens on the monitor you are working on.
+
+While WindUp runs, the shortcut no longer reaches Windows, which opens its quick settings with
+`Win+A`. The Windows key alone still opens the Start menu.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `keys` | `"Win+A"` | The [shortcut](#writing-shortcuts) that opens and closes it |
+| `placeholder` | `"Search apps"` | Shown while nothing is typed |
+| `width` | `560` | Width |
+| `top` | `"22%"` | Distance to the top of the monitor: a number or a percentage |
+| `rows` | `8` | The most applications in sight at once |
+| `padding` | `8` | Space around the search box and the list |
+| `input_height` | `48` | Height of the search box |
+| `item_height` | `44` | Height of an application |
+| `item_padding` | `12` | Space left and right inside an application |
+| `item_radius` | `8` | [Corners](#corners) of the selected application |
+| `hover` | `"#ffffff1a"` | Paint behind the selected application |
+| `icon_size` | `24` | Icon size; `0` hides the icons |
+| `radius` | `14` | [Corners](#corners) |
+| `background` | `"#1e1e2ef5"` | Paint |
+| `foreground` | `"#ffffff"` | Color |
+| `border`, `border_width` | `"#ffffff1a"`, `1` | Paint and thickness |
+| `shadow` | soft and dark | [Shadow](#shadows) |
+| `font` | Segoe UI, 15, 400 | [Font](#fonts) |
+| `animation` | 120 ms | [Animation](#animations) |
 
 ## Workspaces
 
