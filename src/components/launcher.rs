@@ -149,7 +149,7 @@ impl Launcher {
     }
 
     /// The box as it is drawn: as tall as its results, or as the line saying there are none.
-    fn shown(&self, area: Rect) -> Rect {
+    pub fn shown(&self, area: Rect) -> Rect {
         Rect {
             height: self.height(self.found.len().clamp(1, self.rows)),
             ..area

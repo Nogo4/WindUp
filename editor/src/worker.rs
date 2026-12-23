@@ -266,6 +266,7 @@ impl Worker {
             volume: drawing.volume.min(100),
             playing: drawing.playing,
             notification: drawing.notification,
+            open: None,
         };
         let pictures = self.preview()?.draw(
             load::parse(&text),
@@ -356,6 +357,7 @@ mod tests {
             id: "bar".into(),
             frame: rect,
             blocks: vec![(vec![0, 2], rect)],
+            entrance: None,
             bounds: rect,
             size: (1, 1),
             pixels: vec![9, 8, 7, 6],

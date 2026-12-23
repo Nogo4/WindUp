@@ -7,24 +7,28 @@ use std::time::Duration;
 
 use anyhow::Context;
 
-use crate::components::Component;
 use crate::components::bar::Bar;
 use crate::components::cards::Card;
 use crate::components::clock::Clock;
+use crate::components::launcher::Launcher;
 use crate::components::notifications::Notifications;
+use crate::components::popup::{self, MenuStyle, MenuView, TooltipStyle, TooltipView};
 use crate::components::widgets::SystemWidget;
+use crate::components::{Action, Component, Menu, MenuItem};
 use crate::config::load::Loaded;
-use crate::config::{Config, wallpaper_for};
+use crate::config::{BarConfig, Config, LauncherConfig, wallpaper_for};
 use crate::model::{
-    Access, AudioDevice, BluetoothDevice, BluetoothDeviceId, BluetoothDeviceKind, Connection,
-    ConnectionKind, Disk, Event, Image, ImageId, ImageStore, KeyboardLayout, LockKeys,
+    Access, App, AppId, AudioDevice, BluetoothDevice, BluetoothDeviceId, BluetoothDeviceKind,
+    Connection, ConnectionKind, Disk, Event, Image, ImageId, ImageStore, KeyboardLayout, LockKeys,
     MediaSession, MediaSessionId, Memory, Monitor, Notification, NotificationId, Pin,
-    PlaybackStatus, PowerSource, RadioState, State, Throughput, Timeline, Volume, WifiConnection,
-    WorkspaceInfo,
+    PlaybackStatus, PowerSource, RadioState, State, Task, Throughput, Timeline, Volume,
+    WifiConnection, WindowId, WindowInfo, WorkspaceInfo,
 };
 use crate::platform::wallpaper;
 use crate::render::dcomp::snapshot::Snapshot;
-use crate::render::{Color, Rect, Screen};
+use crate::render::{
+    Animation, Color, InputKind, LayerInput, NavKey, Rect, Scene, Screen, TextMeasurer, TextStyle,
+};
 use crate::sources;
 
 const CLEAR: Color = Color::rgba(0, 0, 0, 0.0);
@@ -39,17 +43,31 @@ pub struct Readings {
     pub playing: bool,
     /// Whether a notification has just arrived.
     pub notification: bool,
+    pub open: Option<Popup>,
+}
+
+/// What only shows once it is opened.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Popup {
+    Launcher,
+    /// Those of the buttons of the bar.
+    Menu,
+    Tooltip,
 }
 
 /// One component, drawn alone on a transparent background.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Picture {
     /// Where it is in the config: `bar`, `clock`, `notifications`, `widgets.0`, `cards.2`.
+    /// Or `launcher`, `menu` or `tooltip`.
     pub id: String,
     /// The component, in the DIPs of the monitor, from its top left corner.
     pub frame: Rect,
     /// The blocks inside a card, by their place in it, as `frame`.
     pub blocks: Vec<(Vec<usize>, Rect)>,
+    /// How it slides in, as an offset from `bounds`, in DIPs.
+    pub entrance: Option<Animation>,
     /// The picture, which also has room for the shadow.
     pub bounds: Rect,
     /// In pixels.
@@ -102,6 +120,9 @@ impl Preview {
         for event in events(&loaded.config, number, monitor, readings, &self.pins) {
             state.apply(&event);
         }
+        let bar = loaded.config.bar.as_ref();
+        let bar = bar.and_then(|bar| bar.on(number, monitor)).cloned();
+        let launcher = loaded.config.launcher.clone();
         let mut shown = self.components(loaded, number, monitor, screen);
         // A notification only shows when it arrives after its component has started.
         for (_, component) in &mut shown {
@@ -115,15 +136,114 @@ impl Preview {
                 body: "Shall we meet at eight?".into(),
             }));
         }
-        shown
+        for (_, component) in &mut shown {
+            component.update(&state);
+        }
+        let mut layers: Vec<Layer> = shown.iter().map(|shown| Layer::of(shown, screen)).collect();
+        let bar_frame = layers.iter().find(|layer| layer.id == "bar");
+        let bar_frame = bar_frame.map(|layer| layer.frame);
+        layers.extend(match (readings.open, bar, bar_frame) {
+            (Some(Popup::Launcher), ..) => launcher.map(|config| self.launcher(config, screen)),
+            (Some(Popup::Menu), Some(bar), Some(at)) => Some(self.menu(&bar, at, screen)),
+            (Some(Popup::Tooltip), Some(bar), Some(at)) => self.tooltip(&bar, at, screen),
+            _ => None,
+        });
+        layers
             .into_iter()
-            .filter_map(|(id, mut component)| {
-                component.update(&state);
-                self.picture(&id, &component, screen, scale)
+            .filter_map(|layer| {
+                let id = layer.id.clone();
+                self.picture(layer, screen, scale)
                     .inspect_err(|e| log::error!("drawing {id}: {e:#}"))
                     .ok()
             })
             .collect()
+    }
+
+    fn measure(&self, text: &str, style: &TextStyle) -> f32 {
+        let size = self.canvas.measure(text, style);
+        size.map_or(0.0, |size| size.width)
+    }
+
+    /// With the pinned applications: listing the installed ones takes seconds.
+    fn launcher(&self, config: LauncherConfig, screen: Rect) -> Layer {
+        let names = [
+            "Calculator",
+            "Calendar",
+            "Camera",
+            "Clock",
+            "Mail",
+            "Maps",
+            "Music",
+            "Notes",
+            "Paint",
+            "Photos",
+            "Settings",
+            "Weather",
+        ];
+        let pins = self.pins.iter().map(|pin| (pin.name.as_str(), pin.icon));
+        let apps = pins
+            .chain(names.map(|name| (name, None)))
+            .map(|(name, icon)| App {
+                id: name.to_owned(),
+                name: name.to_owned(),
+                icon,
+            });
+        let view = Launcher::new(config, Some(apps.collect()), screen);
+        let (bounds, area) = view.place(screen);
+        Layer {
+            id: "launcher".into(),
+            frame: view.shown(area).offset(bounds.x, bounds.y),
+            blocks: Vec::new(),
+            entrance: view.entrance(),
+            bounds,
+            scene: view.render(area),
+        }
+    }
+
+    fn menu(&self, bar: &BarConfig, at: Rect, screen: Rect) -> Layer {
+        let item = |label: &str, icon| MenuItem {
+            label: label.to_owned(),
+            icon,
+            action: Action::Launch(String::new()),
+        };
+        let labels = &bar.tasks.labels;
+        let pin = self.pins.first();
+        let name = pin.map_or("Files", |pin| pin.name.as_str());
+        let menu = Menu {
+            sections: vec![
+                vec![
+                    item(name, pin.and_then(|pin| pin.icon)),
+                    item(&labels.unpin, None),
+                ],
+                vec![item(&labels.close, None)],
+            ],
+        };
+        let measure = |text: &str, style: &TextStyle| self.measure(text, style);
+        let mut view = MenuView::new(menu, MenuStyle::resolve(&bar.menu, bar), &measure);
+        // One of the rows as under the pointer.
+        let down = LayerInput {
+            kind: InputKind::Key(NavKey::Down),
+            ..LayerInput::default()
+        };
+        view.input(down, Rect::default());
+        let (rect, direction) = popup::place(at, view.size(), screen, view.frame().gap);
+        let entrance = popup::entrance(view.frame(), direction);
+        Layer::popup("menu", rect, entrance, |area| view.render(area))
+    }
+
+    /// `None` when the config turns them off.
+    fn tooltip(&self, bar: &BarConfig, at: Rect, screen: Rect) -> Option<Layer> {
+        let style = TooltipStyle::resolve(&bar.tooltip, bar);
+        if !style.enabled {
+            return None;
+        }
+        let text = self.pins.first().map_or("Files", |pin| pin.name.as_str());
+        let measure = |text: &str, style: &TextStyle| self.measure(text, style);
+        let view = TooltipView::new(text.to_owned(), style, &measure);
+        let (rect, direction) = popup::place(at, view.size(), screen, view.frame().gap);
+        let entrance = popup::entrance(view.frame(), direction);
+        let render = |area| view.render(area);
+        Some(Layer::popup("tooltip", rect, entrance, render))
     }
 
     /// The same components as `Desktop::show`, in the same order.
@@ -176,24 +296,17 @@ impl Preview {
             .collect()
     }
 
-    fn picture(
-        &self,
-        id: &str,
-        component: &Component,
-        screen: Rect,
-        scale: f32,
-    ) -> anyhow::Result<Picture> {
-        let (bounds, frame) = (component.bounds(screen), component.frame(screen));
+    fn picture(&self, layer: Layer, screen: Rect, scale: f32) -> anyhow::Result<Picture> {
+        let bounds = layer.bounds;
         let pixels = |length: f32| (length * scale).ceil().max(1.0) as u32;
         let size = (pixels(bounds.width), pixels(bounds.height));
-        let drawn = self
-            .canvas
-            .pixels_at(&component.render(), size, scale, CLEAR)?;
+        let drawn = self.canvas.pixels_at(&layer.scene, size, scale, CLEAR)?;
         Ok(Picture {
-            id: id.to_owned(),
-            frame: frame.offset(-screen.x, -screen.y),
-            blocks: component
-                .blocks(screen)
+            id: layer.id,
+            frame: layer.frame.offset(-screen.x, -screen.y),
+            entrance: layer.entrance,
+            blocks: layer
+                .blocks
                 .into_iter()
                 .map(|(path, rect)| (path, rect.offset(-screen.x, -screen.y)))
                 .collect(),
@@ -206,6 +319,50 @@ impl Preview {
             size,
             pixels: drawn.into_iter().flat_map(straight).collect(),
         })
+    }
+}
+
+/// Something to draw, in the DIPs of the screen.
+struct Layer {
+    id: String,
+    frame: Rect,
+    blocks: Vec<(Vec<usize>, Rect)>,
+    entrance: Option<Animation>,
+    bounds: Rect,
+    scene: Scene,
+}
+
+impl Layer {
+    fn of((id, component): &(String, Component), screen: Rect) -> Self {
+        Self {
+            id: id.clone(),
+            frame: component.frame(screen),
+            blocks: component.blocks(screen),
+            entrance: component.entrance(),
+            bounds: component.bounds(screen),
+            scene: component.render(),
+        }
+    }
+
+    fn popup(
+        id: &str,
+        frame: Rect,
+        entrance: Option<Animation>,
+        render: impl Fn(Rect) -> Scene,
+    ) -> Self {
+        let area = Rect {
+            x: popup::MARGIN,
+            y: popup::MARGIN,
+            ..frame
+        };
+        Self {
+            id: id.to_owned(),
+            frame,
+            blocks: Vec::new(),
+            entrance,
+            bounds: frame.inflate(popup::MARGIN),
+            scene: render(area),
+        }
     }
 }
 
@@ -250,6 +407,32 @@ fn straight([b, g, r, a]: [u8; 4]) -> [u8; 4] {
         _ => ((u32::from(c) * 255 + u32::from(a) / 2) / u32::from(a)).min(255) as u8,
     };
     [color(r), color(g), color(b), a]
+}
+
+/// Two open windows, of the first pinned applications when there are some.
+fn tasks(pins: &[Pin], monitor: &Monitor) -> Vec<Task> {
+    [(1, "Files"), (2, "Browser")]
+        .into_iter()
+        .enumerate()
+        .map(|(index, (id, name))| {
+            let pin = pins.get(index);
+            let name = pin.map_or(name, |pin| pin.name.as_str()).to_owned();
+            Task {
+                window: WindowId(id),
+                title: name.clone(),
+                app: pin.map_or_else(
+                    || AppId {
+                        aumid: None,
+                        exe: Some(name.clone()),
+                    },
+                    |pin| pin.app.clone(),
+                ),
+                app_name: name.clone(),
+                icon: pin.and_then(|pin| pin.icon),
+                monitor: Some(monitor.name.clone()),
+            }
+        })
+        .collect()
 }
 
 fn events(
@@ -310,6 +493,13 @@ fn events(
         }),
         Event::LockKeys(LockKeys::default()),
         Event::Pins(pins.to_vec()),
+        Event::Tasks(tasks(pins, monitor)),
+        // The first of them.
+        Event::WindowFocused(WindowInfo {
+            id: WindowId(1),
+            title: String::new(),
+            class: String::new(),
+        }),
     ];
     if readings.playing {
         events.extend([
@@ -383,6 +573,7 @@ mod tests {
         volume: 40,
         playing: true,
         notification: false,
+        open: None,
     };
 
     fn draw(text: &str, readings: &Readings) -> Vec<Picture> {
@@ -460,6 +651,42 @@ mod tests {
     fn the_fonts_of_windows_are_known() {
         let canvas = Snapshot::new(ImageStore::default()).unwrap();
         assert!(canvas.fonts().unwrap().contains(&"Segoe UI".to_owned()));
+    }
+
+    #[test]
+    fn popups_show_when_they_are_open() {
+        let ids = |text: &str, open| -> Vec<(String, bool)> {
+            let readings = Readings {
+                open: Some(open),
+                ..READINGS
+            };
+            let pictures = draw(text, &readings).into_iter();
+            pictures
+                .map(|picture| (picture.id, picture.entrance.is_some()))
+                .collect()
+        };
+        let shown = |id: &str| (id.to_owned(), true);
+        let bar = "[bar]\nmenu = { animation = { duration = 90 } }\n";
+        assert_eq!(ids(bar, Popup::Menu)[1..], [shown("menu")]);
+        assert_eq!(ids(bar, Popup::Tooltip)[1..], [shown("tooltip")]);
+        assert_eq!(
+            ids("[bar]\ntooltip = { enabled = false }", Popup::Tooltip).len(),
+            1
+        );
+        assert_eq!(ids("[launcher]", Popup::Launcher), [shown("launcher")]);
+        assert_eq!(ids("[clock]", Popup::Launcher), [shown("clock")]);
+        assert_eq!(ids("[clock]", Popup::Menu), [shown("clock")]);
+    }
+
+    #[test]
+    fn a_window_has_the_focus_in_the_bar() {
+        let bar = |color: &str| {
+            draw(
+                &format!("[bar]\ntasks = {{ active = \"{color}\" }}"),
+                &READINGS,
+            )
+        };
+        assert_ne!(bar("#ff0000"), bar("#00ff00"));
     }
 
     #[test]
