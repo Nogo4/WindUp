@@ -31,8 +31,10 @@ windup --config C:\path\to\other.toml
 - **Nothing is shown by default.** An element exists only if its section is in the file. An empty
   `[bar]` is enough to get a bar with its default look.
 - **Every key is optional** unless this guide says otherwise.
-- **Changes apply at the next start.** Stop WindUp with `Ctrl+C` and start it again.
-- **Mistakes are reported in the terminal**, with their line for most of them. The rest of the
+- **Changes apply at the next start.** Stop WindUp with `Ctrl+C` or `windup --stop`, and
+  start it again. The [editor](../README.md#editor) does it for you.
+- **Mistakes are reported in the terminal**, or in `%LOCALAPPDATA%\windup\windup.log` when the
+  editor started WindUp, with their line for most of them. The rest of the
   file still works: a section with a mistake falls back to its default values, and a `[[binds]]`,
   `[[widgets]]`, `[[cards]]`, `[[wallpapers]]` or `[[bar.override]]` entry with a mistake is left
   out. If the file is not valid TOML, nothing in it is used.
@@ -971,7 +973,7 @@ finds. A missing file or invalid TOML gives an empty desktop.
 **"WindUp is already running".** Only one WindUp can run at a time. Stop the other one first.
 
 **Windows are missing after WindUp was killed.** Start WindUp again: it shows the windows it had
-hidden. Always stop it with `Ctrl+C` when you can.
+hidden. Always stop it with `Ctrl+C` or `windup --stop` when you can.
 
 **The Windows taskbar is missing after WindUp was killed.** Start WindUp and stop it with
 `Ctrl+C`, or restart *Windows Explorer* from the Task Manager.
