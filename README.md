@@ -141,10 +141,15 @@ config when it starts, so restart it to see your changes.
 The editor shows your desktop as the config makes it, with made-up readings, and changes the file
 for you. Your comments, variables and styles stay in place.
 
-- Click an element, in the list or in the picture, to change its color, size or position. The **+**
-  adds widgets, cards and the other elements.
-- The **File** tab holds the whole file, for what has no button yet, such as the inside of a card,
-  shortcuts and workspaces.
+- Click an element, in the list or in the picture, to change how it looks. Drag it to move it, or its
+  handles to resize it. It lines up with what is around it; hold Alt to place it freely.
+- Click a card a second time to reach the blocks inside. The list shows them too: drag them there to
+  reorder them or to move them to another card.
+- The **+** adds widgets, cards, blocks and the other elements.
+- The arrow keys move the selected element in the picture (Shift goes faster), Ctrl+D duplicates it
+  and Delete removes it.
+- The **Look** tab holds the colors and styles that the elements share.
+- The **File** tab holds the whole file, for what has no button yet, such as shortcuts and workspaces.
 - **Apply** saves the file and restarts WindUp. The file it replaces is kept in `backups`, next to
   the config.
 - It can also start, stop and restart WindUp, whose messages then go to
