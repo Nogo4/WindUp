@@ -154,6 +154,9 @@ for you. Your comments, variables and styles stay in place.
 - The **File** tab holds the whole file, for what has no button yet, such as shortcuts and workspaces.
 - **Apply** saves the file and restarts WindUp. The file it replaces is kept in `backups`, next to
   the config.
+- The globe in the title bar changes the language of the editor: English or French. At first it is that of
+  Windows. Mistakes in the config are still told in English. To add a language, see
+  [`editor/ui/i18n.js`](editor/ui/i18n.js).
 - It can also start, stop and restart WindUp, whose messages then go to
   `%LOCALAPPDATA%\windup\windup.log`.
 
