@@ -78,6 +78,11 @@ fn follow(images: &ImageStore, stop: &Signal) -> windows::core::Result<()> {
     let mut handles = vec![stop.handle(), packages_changed.handle()];
     handles.extend_from_slice(start_menu.handles());
 
+    // Drawing every icon takes seconds: the names go first, so that the launcher works at once.
+    match list::read(None) {
+        Ok(names) => queue::push([Event::Apps(names)]),
+        Err(e) => log::warn!("apps: {e}"),
+    }
     let mut apps = report(&encoder, images, Vec::new());
     loop {
         let mut timeout = INFINITE;
@@ -114,7 +119,7 @@ fn wait(handles: &[HANDLE], timeout: u32) -> windows::core::Result<Option<usize>
 /// Reads the list again and sends it if it changed. Returns the list now held, whose icons
 /// stay in the store.
 fn report(encoder: &Encoder, images: &ImageStore, old: Vec<App>) -> Vec<App> {
-    match list::read(encoder, images) {
+    match list::read(Some((encoder, images))) {
         Ok(apps) => {
             if apps != old {
                 queue::push([Event::Apps(apps.clone())]);

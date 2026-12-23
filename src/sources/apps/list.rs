@@ -11,8 +11,9 @@ use crate::model::App;
 use crate::sources::ImageStore;
 use crate::sources::icon::Encoder;
 
-/// Every icon is added to `images`: the caller releases them when the list is replaced.
-pub fn read(encoder: &Encoder, images: &ImageStore) -> windows::core::Result<Vec<App>> {
+/// Every icon is added to `images`: the caller releases them when the list is replaced. Without
+/// `icons`, only the names are read, which is much faster.
+pub fn read(icons: Option<(&Encoder, &ImageStore)>) -> windows::core::Result<Vec<App>> {
     let folder: IShellItem =
         unsafe { SHGetKnownFolderItem(&FOLDERID_AppsFolder, KF_FLAG_DEFAULT, None)? };
     let items: IEnumShellItems = unsafe { folder.BindToHandler(None, &BHID_EnumItems)? };
@@ -32,11 +33,13 @@ pub fn read(encoder: &Encoder, images: &ImageStore) -> windows::core::Result<Vec
         ) else {
             continue;
         };
-        let icon = encoder
-            .icon(&item)
-            .inspect_err(|e| log::debug!("icon of {name}: {e}"))
-            .ok()
-            .map(|icon| images.add(icon));
+        let icon = icons.and_then(|(encoder, images)| {
+            let icon = encoder
+                .icon(&item)
+                .inspect_err(|e| log::debug!("icon of {name}: {e}"))
+                .ok()?;
+            Some(images.add(icon))
+        });
         apps.push(App { id, name, icon });
     }
     sort(&mut apps);
