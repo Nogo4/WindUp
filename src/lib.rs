@@ -7,5 +7,6 @@ pub mod config;
 pub mod desktop;
 pub mod model;
 pub mod platform;
+pub mod preview;
 pub mod render;
 pub mod sources;

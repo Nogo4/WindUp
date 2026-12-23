@@ -8,6 +8,26 @@ use windows::Win32::UI::WindowsAndMessaging::{
 
 use crate::model::{Event, LocalTime};
 
+/// What the clock of Windows shows.
+pub fn now() -> LocalTime {
+    read_clock().0
+}
+
+/// The time, and the milliseconds past the second.
+fn read_clock() -> (LocalTime, u16) {
+    let now = unsafe { GetLocalTime() };
+    let time = LocalTime {
+        hour: now.wHour as u8,
+        minute: now.wMinute as u8,
+        second: now.wSecond as u8,
+        year: now.wYear,
+        month: now.wMonth as u8,
+        day: now.wDay as u8,
+        weekday: now.wDayOfWeek as u8,
+    };
+    (time, now.wMilliseconds)
+}
+
 /// A thread timer firing at the start of every second.
 ///
 /// Created without a window, so `WM_TIMER` lands in the thread queue with a null `hwnd`
@@ -30,17 +50,9 @@ impl ClockTimer {
         if !(msg.message == WM_TIMER && msg.hwnd.is_invalid() && msg.wParam.0 == self.id.get()) {
             return None;
         }
-        let now = unsafe { GetLocalTime() };
-        self.rearm(now.wMilliseconds);
-        Some(Event::Tick(LocalTime {
-            hour: now.wHour as u8,
-            minute: now.wMinute as u8,
-            second: now.wSecond as u8,
-            year: now.wYear,
-            month: now.wMonth as u8,
-            day: now.wDay as u8,
-            weekday: now.wDayOfWeek as u8,
-        }))
+        let (now, milliseconds) = read_clock();
+        self.rearm(milliseconds);
+        Some(Event::Tick(now))
     }
 
     /// A fixed 1000 ms period drifts against the wall clock and the display ends up skipping a

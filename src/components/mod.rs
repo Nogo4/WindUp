@@ -243,6 +243,13 @@ impl Component {
         }
     }
 
+    /// The component itself, without the margin and the shadow its layer also holds, in screen
+    /// DIPs.
+    pub fn frame(&self, screen: Rect) -> Rect {
+        let bounds = self.bounds(screen);
+        self.area().offset(bounds.x, bounds.y)
+    }
+
     /// Where the widget draws, in layer-local DIPs.
     fn area(&self) -> Rect {
         let size = self.size();
@@ -454,10 +461,7 @@ mod tests {
             for offset in [[0.0, 0.0], [5.0, 30.0]] {
                 let mut component = at(position);
                 component.offset = offset;
-                let place = |c: &Component| {
-                    let bounds = c.bounds(SCREEN);
-                    c.area().offset(bounds.x, bounds.y)
-                };
+                let place = |c: &Component| c.frame(SCREEN);
                 let before = place(&component);
                 component.outset = Sides::all(25.0);
                 assert_eq!(place(&component), before, "{position:?} {offset:?}");

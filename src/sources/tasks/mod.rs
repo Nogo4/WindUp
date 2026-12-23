@@ -12,7 +12,7 @@ mod pins;
 mod shell;
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread::JoinHandle;
 use std::time::Duration;
@@ -241,6 +241,29 @@ fn strip_exe(name: &str) -> String {
         Some(end) if name[end..].eq_ignore_ascii_case(".exe") => name[..end].to_owned(),
         _ => name.to_owned(),
     }
+}
+
+/// The pinned applications with their icons, for a picture of the bar. Read only: the file is not
+/// created. The thread must have joined COM.
+pub fn pinned(path: &Path, images: &ImageStore) -> Vec<Pin> {
+    let entries = match std::fs::read_to_string(path) {
+        Ok(text) => pins::parse(&text).unwrap_or_default(),
+        Err(_) => shell::windows_pins(),
+    };
+    let encoder = Encoder::new()
+        .inspect_err(|e| log::warn!("icons: {e}"))
+        .ok();
+    entries
+        .into_iter()
+        .map(|entry| Pin {
+            icon: encoder
+                .as_ref()
+                .and_then(|encoder| shell::icon(encoder, images, &entry.launch)),
+            app: entry.app(),
+            name: entry.name,
+            launch: entry.launch,
+        })
+        .collect()
 }
 
 /// WindUp's pins. The first time, the Windows taskbar's, written to the file so that they are

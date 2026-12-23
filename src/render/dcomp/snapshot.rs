@@ -1,5 +1,5 @@
-//! Draws a scene into a picture file instead of a window, to look at what Direct2D makes of it
-//! without putting anything on the desktop.
+//! Draws a scene into a picture instead of a window: what the editor shows, and a way to look at
+//! what Direct2D makes of a scene without putting anything on the desktop.
 
 use std::path::Path;
 
@@ -59,21 +59,33 @@ impl Snapshot {
         }
     }
 
-    /// The pixels, row by row, as blue, green, red, alpha.
+    /// The pixels, row by row, as blue, green, red, alpha, the colors multiplied by the alpha.
     pub fn pixels(
         &self,
         scene: &Scene,
-        (width, height): (u32, u32),
+        size: (u32, u32),
         background: Color,
     ) -> anyhow::Result<Vec<[u8; 4]>> {
+        self.pixels_at(scene, size, 1.0, background)
+    }
+
+    /// The same with `scale` pixels per DIP, the size being in pixels.
+    pub fn pixels_at(
+        &self,
+        scene: &Scene,
+        (width, height): (u32, u32),
+        scale: f32,
+        background: Color,
+    ) -> anyhow::Result<Vec<[u8; 4]>> {
+        let dpi = 96.0 * scale;
         let size = D2D_SIZE_U { width, height };
         let properties = |options| D2D1_BITMAP_PROPERTIES1 {
             pixelFormat: D2D1_PIXEL_FORMAT {
                 format: DXGI_FORMAT_B8G8R8A8_UNORM,
                 alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED,
             },
-            dpiX: 96.0,
-            dpiY: 96.0,
+            dpiX: dpi,
+            dpiY: dpi,
             bitmapOptions: options,
             ..Default::default()
         };
@@ -82,6 +94,7 @@ impl Snapshot {
                 self.dc
                     .CreateBitmap(size, None, 0, &properties(D2D1_BITMAP_OPTIONS_TARGET))?;
             self.dc.SetTarget(&target);
+            self.dc.SetDpi(dpi, dpi);
             self.dc.BeginDraw();
             self.dc.Clear(Some(&D2D1_COLOR_F {
                 r: background.r,
@@ -175,6 +188,16 @@ mod tests {
         assert!(right[0] > 230 && right[2] < 25, "{right:?}");
         let at = draw(Scene::new().rounded_rect(RECT, 0.0, Paint::Radial { stops }));
         assert!(at(40, 40)[2] > 230 && at(21, 40)[0] > 230);
+    }
+
+    #[test]
+    fn a_scene_can_be_drawn_larger() {
+        let snapshot = Snapshot::new(ImageStore::default()).unwrap();
+        let scene = Scene::new().rounded_rect(RECT, 0.0, RED);
+        let pixels = snapshot.pixels_at(&scene, (160, 160), 2.0, CLEAR).unwrap();
+        let at = |x: usize, y: usize| pixels[y * 160 + x][3];
+        assert_eq!((at(38, 80), at(42, 80)), (0, 255));
+        assert_eq!((at(118, 80), at(122, 80)), (255, 0));
     }
 
     #[test]

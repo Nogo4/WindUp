@@ -29,7 +29,8 @@ use windows::Win32::UI::WindowsAndMessaging::MSG;
 pub use crate::model::ImageStore;
 use crate::model::{Control, Event, Topic};
 pub use input::SwallowedShortcuts;
-pub use tasks::Command as TasksCommand;
+pub use tasks::{Command as TasksCommand, pinned};
+pub use timer::now;
 
 /// The sources running for the current set of subscribed topics.
 pub struct Sources {
