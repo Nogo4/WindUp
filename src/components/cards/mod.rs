@@ -255,7 +255,7 @@ impl Card {
     }
 
     /// The blocks in sight and where they are, from the back to the front.
-    fn blocks(&self, area: Rect) -> Vec<(&Node, Rect)> {
+    fn in_sight(&self, area: Rect) -> Vec<(&Node, Rect)> {
         let mut blocks = Vec::new();
         let mut next = vec![(&self.root, area)];
         while let Some((node, rect)) = next.pop() {
@@ -290,7 +290,7 @@ impl Card {
     /// What a click or a turn of the wheel does: the front-most block under the pointer that
     /// reacts to it decides.
     fn target(&self, area: Rect, input: LayerInput) -> Option<ClickAction> {
-        self.blocks(area)
+        self.in_sight(area)
             .into_iter()
             .rev()
             .filter(|(_, rect)| rect.contains(input.x, input.y))
@@ -300,7 +300,7 @@ impl Card {
 
     /// The gauge that a press at this place grabs.
     fn slider(&self, area: Rect, x: f32, y: f32) -> Option<Slider> {
-        let blocks = self.blocks(area);
+        let blocks = self.in_sight(area);
         let release = InputKind::Release(MouseButton::Left);
         let button = blocks
             .iter()
@@ -388,6 +388,20 @@ impl Widget for Card {
             width: self.root.size.width.ceil(),
             height: self.root.size.height.ceil(),
         }
+    }
+
+    fn blocks(&self, area: Rect) -> Vec<(Vec<usize>, Rect)> {
+        fn visit(node: &Node, rect: Rect, path: &[usize], blocks: &mut Vec<(Vec<usize>, Rect)>) {
+            let children = node.children().iter().zip(arrange(node, rect));
+            for (index, (child, rect)) in children.enumerate() {
+                let path = [path, &[index]].concat();
+                blocks.push((path.clone(), rect));
+                visit(child, rect, &path, blocks);
+            }
+        }
+        let mut blocks = Vec::new();
+        visit(&self.root, area, &[], &mut blocks);
+        blocks
     }
 
     fn update(&mut self, state: &State) -> bool {

@@ -328,6 +328,7 @@ mod tests {
         let picture = Picture {
             id: "bar".into(),
             frame: rect,
+            blocks: Vec::new(),
             bounds: rect,
             size: (1, 1),
             pixels: vec![9, 8, 7, 6],

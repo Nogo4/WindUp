@@ -11,7 +11,7 @@ use windows::Win32::Graphics::Direct3D11::*;
 use windows::Win32::Graphics::DirectWrite::*;
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 use windows::Win32::Graphics::Dxgi::IDXGIDevice;
-use windows::core::Interface;
+use windows::core::{BOOL, Interface, w};
 
 use super::{draw, image::Images, text};
 use crate::model::ImageStore;
@@ -57,6 +57,30 @@ impl Snapshot {
                 images: Images::new(images)?,
             })
         }
+    }
+
+    /// The names of the installed fonts, sorted.
+    pub fn fonts(&self) -> anyhow::Result<Vec<String>> {
+        let mut fonts = Vec::new();
+        unsafe {
+            let mut collection = None;
+            self.dwrite
+                .GetSystemFontCollection(&mut collection, false)?;
+            let collection = collection.context("no font collection")?;
+            for index in 0..collection.GetFontFamilyCount() {
+                let names = collection.GetFontFamily(index)?.GetFamilyNames()?;
+                // In English when there is one: that name works in every language of Windows.
+                let (mut at, mut found) = (0, BOOL::default());
+                names.FindLocaleName(w!("en-us"), &mut at, &mut found)?;
+                let at = if found.as_bool() { at } else { 0 };
+                let mut name = vec![0; names.GetStringLength(at)? as usize + 1];
+                names.GetString(at, &mut name)?;
+                name.pop();
+                fonts.push(String::from_utf16_lossy(&name));
+            }
+        }
+        fonts.sort_unstable_by_key(|name| name.to_lowercase());
+        Ok(fonts)
     }
 
     /// The pixels, row by row, as blue, green, red, alpha, the colors multiplied by the alpha.

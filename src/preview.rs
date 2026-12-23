@@ -48,6 +48,8 @@ pub struct Picture {
     pub id: String,
     /// The component, in the DIPs of the monitor, from its top left corner.
     pub frame: Rect,
+    /// The blocks inside a card, by their place in it, as `frame`.
+    pub blocks: Vec<(Vec<usize>, Rect)>,
     /// The picture, which also has room for the shadow.
     pub bounds: Rect,
     /// In pixels.
@@ -78,6 +80,11 @@ impl Preview {
             folder,
             pictures: HashMap::new(),
         })
+    }
+
+    /// The fonts a config can name, sorted.
+    pub fn fonts(&self) -> anyhow::Result<Vec<String>> {
+        self.canvas.fonts()
     }
 
     /// Everything on `monitor`, the `number`th from the left, with `scale` pixels per DIP. The
@@ -185,6 +192,11 @@ impl Preview {
         Ok(Picture {
             id: id.to_owned(),
             frame: frame.offset(-screen.x, -screen.y),
+            blocks: component
+                .blocks(screen)
+                .into_iter()
+                .map(|(path, rect)| (path, rect.offset(-screen.x, -screen.y)))
+                .collect(),
             bounds: Rect {
                 // The pixels are whole: the picture may be a little larger than the layer.
                 width: size.0 as f32 / scale,
@@ -409,6 +421,29 @@ mod tests {
     }
 
     #[test]
+    fn the_blocks_of_a_card_are_told_by_their_place() {
+        let pictures = draw(
+            "[[cards]]\nmargin = 10\npadding = 5\ngap = 2\nchildren = [\n\
+             { width = 20, height = 20 },\n\
+             { children = [{ width = 8, height = 8 }] },\n]\n",
+            &READINGS,
+        );
+        let found: Vec<_> = pictures[0]
+            .blocks
+            .iter()
+            .map(|(path, at)| (path.as_slice(), at.x, at.y, at.width))
+            .collect();
+        assert_eq!(
+            found,
+            [
+                (&[0][..], 15.0, 15.0, 20.0),
+                (&[1][..], 37.0, 21.0, 8.0),
+                (&[1, 0][..], 37.0, 21.0, 8.0),
+            ]
+        );
+    }
+
+    #[test]
     fn the_clock_and_the_notifications_can_be_moved() {
         let place = |text: &str| {
             let frame = draw(text, &READINGS)[0].frame;
@@ -419,6 +454,12 @@ mod tests {
             assert_eq!(place(&at), (0.0, 0.0));
             assert_eq!(place(&format!("{at}offset = [30, 40]\n")), (30.0, 40.0));
         }
+    }
+
+    #[test]
+    fn the_fonts_of_windows_are_known() {
+        let canvas = Snapshot::new(ImageStore::default()).unwrap();
+        assert!(canvas.fonts().unwrap().contains(&"Segoe UI".to_owned()));
     }
 
     #[test]
