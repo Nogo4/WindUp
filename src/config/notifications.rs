@@ -14,6 +14,8 @@ pub struct NotificationsConfig {
     pub position: Position,
     #[serde(deserialize_with = "non_negative")]
     pub margin: f32,
+    /// Moves them from there: right, down.
+    pub offset: [f32; 2],
     /// `auto`: 360 DIPs.
     #[serde(deserialize_with = "length")]
     pub width: Length,
@@ -50,6 +52,7 @@ impl Default for NotificationsConfig {
             monitors: Monitors::primary(),
             position: Position::TopRight,
             margin: 12.0,
+            offset: [0.0, 0.0],
             width: Length::Auto,
             height: Length::Auto,
             duration: 5,

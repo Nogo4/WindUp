@@ -1,35 +1,43 @@
-mod app;
 mod cli;
-mod components;
-mod config;
-mod desktop;
-mod model;
-mod platform;
-mod render;
-mod sources;
 
 use std::path::Path;
+use std::time::Duration;
 
-use app::App;
-use components::Action;
-use config::{Bind, BindAction, Config, OpenState};
-use desktop::Desktop;
-use model::{Event, ImageStore, PixelRect, Shortcut, Target, Topic};
-use platform::opening::MaximizeOnOpen;
-use platform::taskbar::Taskbar;
-use platform::wallpaper::Wallpapers;
-use platform::workspaces::WorkspaceManager;
-use platform::{display, message_loop};
-use render::Screen;
-use render::dcomp::DCompBackend;
-use sources::{Sources, SwallowedShortcuts};
+use windup::app::App;
+use windup::components::Action;
+use windup::config::{self, Bind, BindAction, Config, OpenState};
+use windup::desktop::Desktop;
+use windup::model::{Event, ImageStore, PixelRect, Shortcut, Target, Topic};
+use windup::platform::opening::MaximizeOnOpen;
+use windup::platform::taskbar::Taskbar;
+use windup::platform::wallpaper::Wallpapers;
+use windup::platform::workspaces::WorkspaceManager;
+use windup::platform::{self, display, instance, message_loop};
+use windup::render::Screen;
+use windup::render::dcomp::DCompBackend;
+use windup::sources::{Sources, SwallowedShortcuts};
+
+/// Everything WindUp changed is put back before it is gone: windows, taskbar, wallpapers.
+const STOP_TIMEOUT: Duration = Duration::from_secs(15);
 
 fn main() -> anyhow::Result<()> {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
 
     let args = cli::parse(std::env::args().skip(1))?;
+    if args.stop {
+        let stopped = instance::stop(STOP_TIMEOUT)?;
+        log::info!(
+            "{}",
+            if stopped {
+                "WindUp stopped"
+            } else {
+                "WindUp is not running"
+            }
+        );
+        return Ok(());
+    }
     // Before touching any window or the taskbar.
-    let _instance = platform::instance::SingleInstance::acquire()?;
+    let instance = instance::SingleInstance::acquire()?;
     let path = match args.config {
         Some(path) => path,
         None => config::default_path()?,
@@ -132,6 +140,7 @@ fn main() -> anyhow::Result<()> {
         send_window_areas(&mut areas, &mut app);
     }
 
+    instance.on_stop(message_loop::quitter())?;
     log::info!("WindUp started, Ctrl+C to quit");
     message_loop::run(|msg| {
         sources.translate(msg, |event| {
@@ -251,7 +260,7 @@ fn run_binds(
 /// Carries out what a component asked for.
 fn perform(action: Action, sources: &Sources, workspaces: Option<&mut WorkspaceManager>) {
     use platform::window;
-    use sources::TasksCommand;
+    use windup::sources::TasksCommand;
 
     match action {
         Action::Focus(id) => window::focus(id),

@@ -129,8 +129,39 @@ gauge = { fill = "$blue" }
 .\target\release\windup.exe
 ```
 
-Press `Ctrl+C` in the terminal to stop it. WindUp reads its config when it starts, so restart it
-to see your changes.
+Press `Ctrl+C` in the terminal to stop it, or run `windup --stop` from anywhere. WindUp reads its
+config when it starts, so restart it to see your changes.
+
+## Editor
+
+```powershell
+.\target\release\windup-editor.exe
+```
+
+The editor shows your desktop as the config makes it, with made-up readings, and changes the file
+for you. Your comments, variables and styles stay in place.
+
+- Click an element, in the list or in the picture, to change how it looks. Drag it to move it, or its
+  handles to resize it. It lines up with what is around it; hold Alt to place it freely.
+- Click a card a second time to reach the blocks inside. The list shows them too: drag them there to
+  reorder them or to move them to another card.
+- The **+** adds widgets, cards, blocks and the other elements.
+- Rest the pointer on a color, a font or another choice to see it in the picture before you pick it. The
+  eye next to a setting shows what only appears at times, such as the look under the pointer.
+- The arrow keys move the selected element in the picture (Shift goes faster), Ctrl+D duplicates it
+  and Delete removes it.
+- The **Look** tab holds the colors and styles that the elements share.
+- The **File** tab holds the whole file, for what has no button yet, such as shortcuts and workspaces.
+- **Apply** saves the file and restarts WindUp. The file it replaces is kept in `backups`, next to
+  the config.
+- The globe in the title bar changes the language of the editor: English or French. At first it is that of
+  Windows. Mistakes in the config are still told in English. To add a language, see
+  [`editor/ui/i18n.js`](editor/ui/i18n.js).
+- It can also start, stop and restart WindUp, whose messages then go to
+  `%LOCALAPPDATA%\windup\windup.log`.
+
+Keep `windup.exe` and `windup-editor.exe` in the same folder. The editor accepts `--config <path>`
+too.
 
 ## Configuration
 
@@ -141,6 +172,7 @@ The [configuration guide](docs/configuration.md) covers every section and key, w
 | Option | Effect |
 |---|---|
 | `--config <path>` | Uses another config file. |
+| `--stop` | Stops the WindUp that is running, and waits until everything is back in place. |
 | `--watch-events` | Logs every event WindUp receives from Windows. The log includes the keys you press and the titles of your windows, so check it before you share it. |
 
 Set the `RUST_LOG` environment variable to `debug` for more detailed logs.
@@ -150,7 +182,7 @@ Set the `RUST_LOG` environment variable to `debug` for more detailed logs.
 ```powershell
 cargo test
 cargo clippy --all-targets
-cargo fmt
+cargo fmt --all
 ```
 
 | Folder | Contents |
@@ -161,6 +193,8 @@ cargo fmt
 | `src/components` | The bar, cards, widgets, clock and notifications |
 | `src/render` | Drawing, with Direct2D and DirectComposition |
 | `src/platform` | Windows, monitors, the taskbar and other system calls |
+| `src/preview.rs` | Draws a config into pictures, for the editor |
+| `editor` | The editor: a small program (`src`) around a web page (`ui`) |
 
 ## Contributing
 
@@ -169,4 +203,5 @@ tests and what to put in a pull request.
 
 ## License
 
-WindUp is available under the [MIT License](LICENSE).
+WindUp is available under the [MIT License](LICENSE). The editor includes two fonts with their own licenses, in
+`editor/ui/fonts`: Hanken Grotesk (SIL Open Font License) and Material Symbols (Apache 2.0).

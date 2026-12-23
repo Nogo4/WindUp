@@ -31,8 +31,10 @@ windup --config C:\path\to\other.toml
 - **Nothing is shown by default.** An element exists only if its section is in the file. An empty
   `[bar]` is enough to get a bar with its default look.
 - **Every key is optional** unless this guide says otherwise.
-- **Changes apply at the next start.** Stop WindUp with `Ctrl+C` and start it again.
-- **Mistakes are reported in the terminal**, with their line for most of them. The rest of the
+- **Changes apply at the next start.** Stop WindUp with `Ctrl+C` or `windup --stop`, and
+  start it again. The [editor](../README.md#editor) does it for you.
+- **Mistakes are reported in the terminal**, or in `%LOCALAPPDATA%\windup\windup.log` when the
+  editor started WindUp, with their line for most of them. The rest of the
   file still works: a section with a mistake falls back to its default values, and a `[[binds]]`,
   `[[widgets]]`, `[[cards]]`, `[[wallpapers]]` or `[[bar.override]]` entry with a mistake is left
   out. If the file is not valid TOML, nothing in it is used.
@@ -233,7 +235,7 @@ The clock, notifications, widgets and cards sit at a `position`: `"top-left"`, `
 `"top-right"`, `"bottom-left"`, `"bottom-center"` or `"bottom-right"`. `margin` is the distance to
 the screen edges.
 
-Widgets and cards also accept `offset = [x, y]`, which moves them right and down from there.
+`offset = [x, y]` moves them right and down from there, or left and up with negative numbers.
 Elements do not push each other away, so use it to place several of them in the same corner:
 
 ```toml
@@ -717,7 +719,7 @@ position = "top-center"
 | Key | Default | Meaning |
 |---|---|---|
 | `format` | `"%H:%M:%S"` | `%H` hours, `%M` minutes, `%S` seconds, `%%` a percent sign |
-| `monitors`, `position`, `margin` | primary, `"top-center"`, `12` | [Where it is](#monitors-and-position) |
+| `monitors`, `position`, `margin`, `offset` | primary, `"top-center"`, `12`, `[0, 0]` | [Where it is](#monitors-and-position) |
 | `width` | `"auto"` | A number or `"auto"` |
 | `height` | `40` | A number or `"auto"` |
 | `padding` | `24` | Space around the time, for `"auto"` sizes |
@@ -745,7 +747,7 @@ turn on Do not disturb in Windows.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `monitors`, `position`, `margin` | primary, `"top-right"`, `12` | [Where they are](#monitors-and-position) |
+| `monitors`, `position`, `margin`, `offset` | primary, `"top-right"`, `12`, `[0, 0]` | [Where they are](#monitors-and-position) |
 | `duration` | `5` | Seconds on screen; `0` keeps a notification until you dismiss it in Windows |
 | `max` | `3` | How many are shown at once |
 | `width` | `"auto"` | A number, or `"auto"` for 360 |
@@ -971,7 +973,7 @@ finds. A missing file or invalid TOML gives an empty desktop.
 **"WindUp is already running".** Only one WindUp can run at a time. Stop the other one first.
 
 **Windows are missing after WindUp was killed.** Start WindUp again: it shows the windows it had
-hidden. Always stop it with `Ctrl+C` when you can.
+hidden. Always stop it with `Ctrl+C` or `windup --stop` when you can.
 
 **The Windows taskbar is missing after WindUp was killed.** Start WindUp and stop it with
 `Ctrl+C`, or restart *Windows Explorer* from the Task Manager.

@@ -208,7 +208,7 @@ mod tests {
     use crate::render::{Color, Corners, Paint};
 
     fn ok(text: &str) -> crate::config::Config {
-        let Loaded { config, errors } = parse(text);
+        let Loaded { config, errors, .. } = parse(text);
         assert!(errors.is_empty(), "{errors:?}");
         config
     }

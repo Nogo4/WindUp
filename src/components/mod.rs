@@ -28,6 +28,12 @@ pub trait Widget {
     /// Draws into `area`, in layer-local DIPs.
     fn render(&self, area: Rect) -> Scene;
 
+    /// The blocks inside, when it is made of some, by their place in the config: `[0, 2]` is
+    /// the third block of the first one. From the back to the front.
+    fn blocks(&self, _area: Rect) -> Vec<(Vec<usize>, Rect)> {
+        Vec::new()
+    }
+
     /// Whether the widget reacts to the pointer. Other widgets let clicks through to the
     /// windows underneath.
     fn interactive(&self) -> bool {
@@ -243,6 +249,18 @@ impl Component {
         }
     }
 
+    /// The component itself, without the margin and the shadow its layer also holds, in screen
+    /// DIPs.
+    pub fn frame(&self, screen: Rect) -> Rect {
+        let bounds = self.bounds(screen);
+        self.area().offset(bounds.x, bounds.y)
+    }
+
+    /// The blocks inside, see `Widget::blocks`, in screen DIPs.
+    pub fn blocks(&self, screen: Rect) -> Vec<(Vec<usize>, Rect)> {
+        self.widget.blocks(self.frame(screen))
+    }
+
     /// Where the widget draws, in layer-local DIPs.
     fn area(&self) -> Rect {
         let size = self.size();
@@ -454,10 +472,7 @@ mod tests {
             for offset in [[0.0, 0.0], [5.0, 30.0]] {
                 let mut component = at(position);
                 component.offset = offset;
-                let place = |c: &Component| {
-                    let bounds = c.bounds(SCREEN);
-                    c.area().offset(bounds.x, bounds.y)
-                };
+                let place = |c: &Component| c.frame(SCREEN);
                 let before = place(&component);
                 component.outset = Sides::all(25.0);
                 assert_eq!(place(&component), before, "{position:?} {offset:?}");

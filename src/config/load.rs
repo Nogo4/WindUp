@@ -6,13 +6,17 @@ use toml::Spanned;
 use toml::de::{DeTable, DeValue, Deserializer, ValueDeserializer};
 
 use super::bar::BarOverride;
-use super::{BarConfig, Config, theme};
+use super::{BarConfig, CardConfig, Config, WidgetConfig, theme};
 
 /// The parsed config plus the problems found on the way, already worded for the log.
 #[derive(Debug)]
 pub struct Loaded {
     pub config: Config,
     pub errors: Vec<String>,
+    /// Which entry of the file each of `config.widgets` and `config.cards` is, from 0: the
+    /// entries with a mistake are left out.
+    pub widgets: Vec<usize>,
+    pub cards: Vec<usize>,
 }
 
 /// Reads and parses the file. A missing file is not an error: it simply means an empty desktop.
@@ -34,6 +38,8 @@ pub fn parse(text: &str) -> Loaded {
             return Loaded {
                 config: Config::default(),
                 errors: vec![e.to_string()],
+                widgets: Vec::new(),
+                cards: Vec::new(),
             };
         }
     };
@@ -69,7 +75,22 @@ pub fn parse(text: &str) -> Loaded {
             }
         }
     }
-    Loaded { config, errors }
+    let widgets = kept::<WidgetConfig>(document.get_ref(), "widgets", config.widgets.len());
+    let cards = kept::<CardConfig>(document.get_ref(), "cards", config.cards.len());
+    Loaded {
+        config,
+        errors,
+        widgets,
+        cards,
+    }
+}
+
+/// The file with its `[vars]` and `[styles]` put where they are used, whatever the mistakes in
+/// it. `None` if it is not valid TOML.
+pub fn resolved(text: &str) -> Option<toml::Table> {
+    let mut document = DeTable::parse(text).ok()?;
+    theme::expand(document.get_mut(), &mut Vec::new());
+    toml::Table::deserialize(Deserializer::from(document)).ok()
 }
 
 /// Takes the `[[bar.override]]` entries out of `[bar]`, each completed with the keys of `[bar]`
@@ -168,6 +189,20 @@ fn entries<T: DeserializeOwned>(document: &DeTable, name: &str) -> Vec<T> {
         .unwrap_or_default()
 }
 
+/// Which entries of the list `entries` kept, `count` being how many.
+fn kept<T: DeserializeOwned>(document: &DeTable, name: &str, count: usize) -> Vec<usize> {
+    let list = document
+        .get(name)
+        .and_then(|value| value.get_ref().as_array());
+    match list {
+        Some(list) if list.len() != count => (0..)
+            .zip(list.iter())
+            .filter_map(|(index, value)| read::<T>(value).map(|_| index))
+            .collect(),
+        _ => (0..count).collect(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -209,6 +244,30 @@ mod tests {
         let loaded = parse("[clok]\n");
         assert!(loaded.errors[0].contains("clok"), "{}", loaded.errors[0]);
         assert!(loaded.config.clock.is_none());
+    }
+
+    #[test]
+    fn the_entries_left_out_do_not_shift_the_numbers_of_the_others() {
+        let loaded = parse("[[cards]]\n[[cards]]\nwidth = 0\n[[cards]]\n[[widgets]]\n");
+        assert_eq!(loaded.config.cards.len(), 2);
+        assert_eq!(loaded.cards, [0, 2]);
+        assert_eq!(loaded.widgets, [0]);
+    }
+
+    #[test]
+    fn a_resolved_file_has_its_variables_and_styles_in_place() {
+        let table = resolved(
+            "[vars]\nblue = \"#0000ff\"\n[styles.a]\nradius = 4\n\
+             [clock]\nuse = \"a\"\nbackground = \"$blue\"\nheight = 0\n",
+        )
+        .unwrap();
+        let clock = table["clock"].as_table().unwrap();
+        assert_eq!(clock["background"].as_str(), Some("#0000ff"));
+        assert_eq!(clock["radius"].as_integer(), Some(4));
+        // A mistake for WindUp, but still a value to show.
+        assert_eq!(clock["height"].as_integer(), Some(0));
+        assert!(!table.contains_key("vars") && !clock.contains_key("use"));
+        assert!(resolved("[clock").is_none());
     }
 
     #[test]

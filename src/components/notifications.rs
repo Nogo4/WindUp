@@ -99,7 +99,7 @@ impl Notifications {
             name: "notifications".into(),
             position: config.position,
             margin: Sides::all(config.margin),
-            offset: [0.0, 0.0],
+            offset: config.offset,
             outset: outset(&frame),
             width: config.width,
             height: config.height,

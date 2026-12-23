@@ -292,6 +292,25 @@ fn record_path() -> Option<PathBuf> {
     Some(super::recovery::path()?.with_file_name("wallpapers.toml"))
 }
 
+/// The picture Windows shows on the monitor at `bounds`. `None` for a plain color, or a file that
+/// is gone. The thread must have joined COM.
+pub fn current(bounds: PixelRect) -> Option<PathBuf> {
+    let read = || -> anyhow::Result<Option<PathBuf>> {
+        let shell: IDesktopWallpaper =
+            unsafe { CoCreateInstance(&DesktopWallpaper, None, CLSCTX_ALL) }?;
+        let shell = Shell(shell);
+        let monitor = shell.monitors()?.into_iter().find(|(_, at)| *at == bounds);
+        let Some((monitor, _)) = monitor else {
+            return Ok(None);
+        };
+        let file = PathBuf::from(shell.wallpaper(&monitor)?);
+        Ok(Some(file).filter(|file| file.is_file()))
+    };
+    read()
+        .inspect_err(|e| log::warn!("reading the wallpaper: {e:#}"))
+        .ok()?
+}
+
 fn same_file(a: &str, b: &str) -> bool {
     a.to_lowercase() == b.to_lowercase()
 }

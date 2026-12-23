@@ -2,13 +2,15 @@ use std::path::PathBuf;
 
 use anyhow::{Context, bail};
 
-const USAGE: &str = "usage: windup [--config <path>] [--watch-events]";
+const USAGE: &str = "usage: windup [--config <path>] [--watch-events] [--stop]";
 
 #[derive(Debug, Default, PartialEq)]
 pub struct Args {
     pub config: Option<PathBuf>,
     /// Start every source and log each event, whether or not a component uses it.
     pub watch_events: bool,
+    /// Stop the WindUp that is running, instead of starting one.
+    pub stop: bool,
 }
 
 /// Reads the command line arguments (without the program name).
@@ -21,6 +23,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> anyhow::Result<Args> {
                 parsed.config = Some(PathBuf::from(args.next().context("--config needs a path")?))
             }
             "--watch-events" => parsed.watch_events = true,
+            "--stop" => parsed.stop = true,
             other => bail!("unknown argument `{other}` ({USAGE})"),
         }
     }
@@ -43,8 +46,10 @@ mod tests {
             Args {
                 config: Some(PathBuf::from("a.toml")),
                 watch_events: true,
+                stop: false,
             }
         );
+        assert!(parse(args(&["--stop"])).unwrap().stop);
     }
 
     #[test]
