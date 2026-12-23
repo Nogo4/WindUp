@@ -7,13 +7,14 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     ReleaseCapture, SetCapture, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent, VIRTUAL_KEY, VK_DOWN,
-    VK_ESCAPE, VK_RETURN, VK_SPACE, VK_UP,
+    VK_ESCAPE, VK_NEXT, VK_PRIOR, VK_RETURN, VK_SPACE, VK_UP,
 };
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::w;
 
 use super::frames;
 use crate::model::MouseButton;
+use crate::platform;
 use crate::render::{InputKind, LayerKind, NavKey, Wheel};
 
 /// The longest step an animation takes at once.
@@ -109,11 +110,8 @@ pub fn create(
         SetLayeredWindowAttributes(hwnd, COLORREF(0), 255, LWA_ALPHA)?;
         if kind == LayerKind::Popup {
             let _ = ShowWindow(hwnd, SW_SHOW);
-            // Allowed: the user just clicked one of our layers. If Windows refuses anyway, the
-            // popup still works with the mouse, and closes when another window gets the focus.
-            if !SetForegroundWindow(hwnd).as_bool() {
-                log::debug!("popup: SetForegroundWindow refused");
-            }
+            // If Windows refuses anyway, the popup still works with the mouse.
+            platform::window::force_focus(platform::window::id(hwnd));
         } else {
             let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
         }
@@ -276,9 +274,21 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM)
         WM_KEYDOWN => match VIRTUAL_KEY(wparam.0 as u16) {
             VK_UP => Some(InputKind::Key(NavKey::Up)),
             VK_DOWN => Some(InputKind::Key(NavKey::Down)),
-            VK_RETURN | VK_SPACE => Some(InputKind::Key(NavKey::Enter)),
+            VK_PRIOR => Some(InputKind::Key(NavKey::PageUp)),
+            VK_NEXT => Some(InputKind::Key(NavKey::PageDown)),
+            VK_RETURN => Some(InputKind::Key(NavKey::Enter)),
+            VK_SPACE => Some(InputKind::Key(NavKey::Space)),
             VK_ESCAPE => Some(InputKind::Key(NavKey::Escape)),
             _ => None,
+        },
+        // What `TranslateMessage` made of the keys: layout, dead keys and AltGr included.
+        WM_CHAR => match wparam.0 as u32 {
+            0x08 => Some(InputKind::Key(NavKey::Backspace)),
+            0x7F => Some(InputKind::Key(NavKey::DeleteWord)),
+            // Half of a surrogate pair is no `char`: emojis are left out.
+            code => char::from_u32(code)
+                .filter(|c| !c.is_control())
+                .map(InputKind::Char),
         },
         _ => None,
     };

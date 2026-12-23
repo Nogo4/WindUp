@@ -45,6 +45,8 @@ pub enum InputKind {
     Frame(Duration),
     /// Only popups, which take the focus, get keys.
     Key(NavKey),
+    /// Text typed in a popup, as the keyboard layout makes it.
+    Char(char),
     /// A popup lost the focus: the user clicked elsewhere.
     Deactivated,
 }
@@ -66,13 +68,20 @@ pub enum Wheel {
     Down,
 }
 
-/// The keys a menu reacts to.
+/// The keys a popup reacts to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NavKey {
     Up,
     Down,
+    PageUp,
+    PageDown,
     Enter,
+    /// Comes as an `InputKind::Char` too.
+    Space,
     Escape,
+    Backspace,
+    /// Ctrl+Backspace.
+    DeleteWord,
 }
 
 impl super::Rect {

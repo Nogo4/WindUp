@@ -391,7 +391,7 @@ impl MenuView {
         let chosen = match input.kind {
             // A right click chooses too, as in Windows menus.
             InputKind::Release(MouseButton::Left | MouseButton::Right) => under,
-            InputKind::Key(NavKey::Enter) => self.hovered,
+            InputKind::Key(NavKey::Enter | NavKey::Space) => self.hovered,
             InputKind::Key(NavKey::Escape) | InputKind::Deactivated => {
                 response.close = true;
                 None
