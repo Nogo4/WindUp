@@ -361,8 +361,15 @@ function renderStatus() {
       h("h3", {}, h("span", { class: `dot ${state.running ? "on" : ""}` }), working ?? (state.running ? t("WindUp is running") : t("WindUp is stopped"))),
       h("p", {}, state.running ? t("Applying restarts it. Your windows stay open.") : t("Applying starts it with your changes.")),
       h("div", {}, state.running ? [act("restart", t("Restart")), act("stop", t("Stop"))] : act("start", t("WindUp|Start"))),
+      h("label", { title: t("Changes at once, without Apply. Uses the config file that is open here.") }, t("Start with Windows"),
+        h("input", { type: "checkbox", class: "switch", role: "switch", id: "startup", onchange: async ({ target }) => {
+          await send({ op: "start-with-windows", on: target.checked });
+          renderStatus();
+        } })),
     ];
   });
+  // Task Manager can change it too. Not part of the key: made again, the switch would lose the focus.
+  $("startup").checked = state.startsWithWindows;
 }
 
 function renderNotices() {

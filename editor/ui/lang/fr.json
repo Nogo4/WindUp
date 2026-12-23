@@ -46,6 +46,8 @@
   "Restart": "Redémarrer",
   "Stop": "Arrêter",
   "WindUp|Start": "Démarrer",
+  "Start with Windows": "Lancer avec Windows",
+  "Changes at once, without Apply. Uses the config file that is open here.": "Prend effet tout de suite, sans Appliquer. Utilise le fichier de configuration ouvert ici.",
   "Something else has changed the file. Reload it to go on: your own changes will be lost.": "Le fichier a été modifié en dehors de l’éditeur. Rechargez-le pour continuer : vos propres modifications seront perdues.",
   "Something else has changed the file.": "Le fichier a été modifié en dehors de l’éditeur.",
   "Reload": "Recharger",

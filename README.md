@@ -159,9 +159,11 @@ for you. Your comments, variables and styles stay in place.
   [`editor/ui/i18n.js`](editor/ui/i18n.js).
 - It can also start, stop and restart WindUp, whose messages then go to
   `%LOCALAPPDATA%\windup\windup.log`.
+- **Start with Windows**, under these buttons, starts WindUp when you log in, with the config that is open.
+  It changes at once, without **Apply**. Task Manager lists it as `WindUp`.
 
 Keep `windup.exe` and `windup-editor.exe` in the same folder. The editor accepts `--config <path>`
-too.
+too, and `--start` to start WindUp without opening.
 
 ## Configuration
 

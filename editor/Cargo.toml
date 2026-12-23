@@ -13,7 +13,7 @@ serde_json = "1.0.157"
 tao = "0.38.0"
 toml = "1.2.2"
 toml_edit = "0.25.22"
-windows = { version = "0.62.2", features = ["Win32_Foundation", "Win32_System_Com", "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging"] }
+windows = { version = "0.62.2", features = ["Win32_Foundation", "Win32_System_Com", "Win32_System_Registry", "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging"] }
 windup = { path = ".." }
 wry = "0.58.2"
 

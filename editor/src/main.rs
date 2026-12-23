@@ -8,6 +8,7 @@
 mod dialog;
 mod document;
 mod runner;
+mod startup;
 mod worker;
 
 use std::path::PathBuf;
@@ -55,8 +56,16 @@ fn main() {
 }
 
 fn run() -> anyhow::Result<()> {
+    let Args { config, start } = parse(std::env::args().skip(1))?;
+    if start {
+        // Before the mutex: the editor is not open.
+        return if runner::is_running() {
+            Ok(())
+        } else {
+            runner::start(&config)
+        };
+    }
     hold_mutex();
-    let config = config_path(std::env::args().skip(1))?;
     display::init_dpi_awareness();
     let requests = worker::start(config)?;
 
@@ -126,17 +135,32 @@ fn hold_mutex() {
     }
 }
 
-/// `--config <path>`, as WindUp itself, or the usual file.
-fn config_path(mut args: impl Iterator<Item = String>) -> anyhow::Result<PathBuf> {
-    match args.next().as_deref() {
-        None => config::default_path(),
-        Some("--config") => {
-            let path = args.next().context("--config needs a path")?;
-            // WindUp may start in another folder.
-            Ok(std::path::absolute(path)?)
+struct Args {
+    config: PathBuf,
+    /// Start WindUp without opening the editor, see `startup`.
+    start: bool,
+}
+
+fn parse(mut args: impl Iterator<Item = String>) -> anyhow::Result<Args> {
+    let mut config = None;
+    let mut start = false;
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--config" => {
+                let path = args.next().context("--config needs a path")?;
+                // WindUp may start in another folder.
+                config = Some(std::path::absolute(path)?);
+            }
+            "--start" => start = true,
+            other => bail!(
+                "unknown argument `{other}` (usage: windup-editor [--config <path>] [--start])"
+            ),
         }
-        Some(other) => bail!("unknown argument `{other}` (usage: windup-editor [--config <path>])"),
     }
+    Ok(Args {
+        config: config.map_or_else(config::default_path, Ok)?,
+        start,
+    })
 }
 
 fn control(window: &Window, command: Command) {
@@ -311,11 +335,15 @@ mod tests {
     }
 
     #[test]
-    fn takes_the_config_of_the_command_line() {
-        let path = |args: &[&str]| config_path(args.iter().map(|arg| arg.to_string()));
-        assert!(path(&["--config", "a.toml"]).unwrap().is_absolute());
-        assert!(path(&["--config"]).is_err());
-        assert!(path(&["a.toml"]).is_err());
+    fn reads_the_command_line() {
+        let read = |args: &[&str]| parse(args.iter().map(|arg| arg.to_string()));
+        let args = read(&["--config", "a.toml"]).unwrap();
+        assert!(args.config.is_absolute() && !args.start);
+        let args = read(&["--start", "--config", "a.toml"]).unwrap();
+        assert!(args.config.ends_with("a.toml") && args.start);
+        assert!(!read(&[]).unwrap().start);
+        assert!(read(&["--config"]).is_err());
+        assert!(read(&["a.toml"]).is_err());
     }
 
     #[test]

@@ -16,6 +16,7 @@ use windup::render::{Rect, Screen};
 use windup::sources;
 
 use crate::document::{Document, Edit, Insert, Key};
+use crate::startup::Startup;
 use crate::{dialog, runner};
 
 /// More would not be seen, and takes long to draw.
@@ -75,6 +76,10 @@ enum Operation {
     Start,
     Stop,
     Restart,
+    /// Whether WindUp starts when the user logs in. Not in the config: it applies at once.
+    StartWithWindows {
+        on: bool,
+    },
 }
 
 #[derive(Deserialize)]
@@ -227,6 +232,10 @@ impl Worker {
             Operation::Start => runner::start(self.document.path()),
             Operation::Stop => runner::stop(),
             Operation::Restart => self.restart(),
+            Operation::StartWithWindows { on: true } => {
+                Startup::new().turn_on(self.document.path())
+            }
+            Operation::StartWithWindows { on: false } => Startup::new().turn_off(),
         }
     }
 
@@ -261,6 +270,7 @@ impl Worker {
             "canRedo": document.can_redo(),
             "changedOutside": document.changed_outside(),
             "running": runner::is_running(),
+            "startsWithWindows": Startup::new().is_on(),
             "monitors": monitors,
         })
     }
@@ -428,6 +438,10 @@ mod tests {
         assert!(matches!(
             read(r#"{"op":"pick-picture","path":null,"title":"Choisir","pictures":"Images"}"#),
             Ok(Operation::PickPicture { path: None, title, .. }) if title == "Choisir"
+        ));
+        assert!(matches!(
+            read(r#"{"op":"start-with-windows","on":true}"#),
+            Ok(Operation::StartWithWindows { on: true })
         ));
         assert!(read(r#"{"op":"format-disk"}"#).is_err());
     }
