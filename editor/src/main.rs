@@ -19,6 +19,7 @@ use tao::event::{Event, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
 use tao::platform::windows::WindowBuilderExtWindows;
 use tao::window::{Icon, ResizeDirection, Window, WindowBuilder};
+use windows::Win32::System::Threading::CreateMutexW;
 use windows::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
 use windows::core::{HSTRING, w};
 use windup::config;
@@ -54,6 +55,7 @@ fn main() {
 }
 
 fn run() -> anyhow::Result<()> {
+    hold_mutex();
     let config = config_path(std::env::args().skip(1))?;
     display::init_dpi_awareness();
     let requests = worker::start(config)?;
@@ -114,6 +116,14 @@ fn run() -> anyhow::Result<()> {
             _ => {}
         }
     })
+}
+
+/// Tells the installer that the editor is open (`AppMutex` in `installer/windup.iss`). Never closed:
+/// Windows does it when the program ends.
+fn hold_mutex() {
+    if let Err(e) = unsafe { CreateMutexW(None, false, w!("Local\\WindUp.Editor")) } {
+        log::warn!("CreateMutexW: {e}");
+    }
 }
 
 /// `--config <path>`, as WindUp itself, or the usual file.
