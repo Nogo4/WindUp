@@ -12,6 +12,8 @@ export const view = {
   selected: null,
   /** `quick`, `all` or `null`. */
   panel: null,
+  /** The part of the bar that is open in the picture: `menu` or `tooltip`. */
+  open: null,
   readings: { cpu: 12, memory: 65, volume: 40, playing: true },
 };
 
@@ -123,6 +125,73 @@ export function gesture() {
     },
     end() { name = null; },
   };
+}
+
+// ── Shown without being made ────────────────────────────────────────────────
+
+/** What the pointer is over: it shows in the picture as if it was chosen. */
+const trial = { edits: [], insert: null, chosen: false, timer: null };
+/** A setting that only shows at times (under the pointer, say), shown all the time. */
+export const demo = { key: null, edits: () => [] };
+
+/** Shows what `node` would do while the pointer is over it. `what` gives `{ edits }` or `{ insert }`. */
+export function trying(node, what) {
+  node.addEventListener("pointerenter", ({ buttons }) => { if (!buttons) startTrial(what); });
+  node.addEventListener("pointerleave", () => { if (!trial.chosen) endTrial(); });
+  // The picture stays as it is until the answer, which is the same.
+  node.addEventListener("click", keepTrial);
+  return node;
+}
+
+/** It was chosen: it stays in the picture until the answer. */
+export function keepTrial() {
+  clearTimeout(trial.timer);
+  trial.chosen = true;
+}
+
+export function startTrial(what) {
+  clearTimeout(trial.timer);
+  // Not for a pointer that only goes across.
+  trial.timer = setTimeout(() => {
+    Object.assign(trial, { edits: [], insert: null, chosen: false }, what());
+    app.draw();
+  }, 80);
+}
+
+/** Whether something was being shown. */
+export function endTrial(redraw = true) {
+  clearTimeout(trial.timer);
+  const shown = trial.edits.length > 0 || trial.insert !== null;
+  Object.assign(trial, { edits: [], insert: null, chosen: false });
+  if (shown && redraw) app.draw();
+  return shown;
+}
+/** After an answer of the program: whether the picture may differ from it. */
+export const settleTrial = () => trial.chosen && endTrial(false);
+
+export function setDemo(key, edits) {
+  const changed = demo.key !== key;
+  Object.assign(demo, { key, edits: edits ?? (() => []) });
+  if (changed) app.draw();
+}
+
+/** What to draw on top of the file. */
+export const unmade = () => ({
+  edits: [...trial.edits, ...demo.edits()].map(([path, value]) => ({ path, value: value ?? null })),
+  insert: trial.insert,
+});
+
+/** What is written at `path`, with what is being tried. */
+export function tried(path) {
+  let value = structuredClone(at(app.state.raw, path));
+  for (const [where, next] of trial.edits) {
+    if (!same(where.slice(0, path.length), path)) continue;
+    const way = where.slice(path.length);
+    const last = way.pop();
+    if (last === undefined) value = next;
+    else if (at(value, way)) at(value, way)[last] = next;
+  }
+  return value;
 }
 
 // ── Values, variables and paints ────────────────────────────────────────────

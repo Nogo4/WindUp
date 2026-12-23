@@ -1,6 +1,6 @@
 // The picture of the desktop: what is on it can be selected, moved and resized.
 
-import { $, app, at, clamp, edit, gesture, h, settled, swallowClick, toast, view } from "./core.js";
+import { $, app, at, clamp, edit, gesture, h, settled, swallowClick, toast, unmade, view } from "./core.js";
 import { DEFAULT_PLACE, barOn, base, frameOf, kindOf, look, monitor, pictureOf, target, title } from "./elements.js";
 
 const SNAP = 7;
@@ -31,11 +31,20 @@ export async function draw() {
     try {
       const response = await fetch("/preview", {
         method: "POST",
-        body: JSON.stringify({ monitor: view.monitor, scale: zoom() * devicePixelRatio, notification: view.selected === "notifications", ...view.readings }),
+        body: JSON.stringify({ 
+          monitor: view.monitor, scale: zoom() * devicePixelRatio, notification: view.selected === "notifications",
+          open: view.selected === "launcher" ? "launcher" : view.open, ...unmade(), ...view.readings,
+        }),
       });
       if (!response.ok) throw new Error(await response.text());
       const buffer = await response.arrayBuffer();
       paintLayers(buffer);
+      if (sought) seek();
+      // The next pictures would cut it.
+      if (playing && !again) {
+        slide(playing);
+        playing = null;
+      }
     } catch (error) {
       toast(`The preview could not be drawn: ${error.message ?? error}`);
       break;
@@ -60,7 +69,7 @@ function paintLayers(buffer) {
   const layers = $("layers");
   const focused = document.activeElement?.dataset?.element;
   const shown = [...app.pictures.values()].filter(({ id }) => id !== "notifications" || view.selected === id);
-  const buttons = shown.map(({ id, frame }) => {
+  const buttons = shown.filter(({ id }) => !["menu", "tooltip"].includes(id)).map(({ id, frame }) => {
     const own = id === "bar" ? barOn(monitor()) : id;
     const node = h("button", {
       type: "button", "aria-label": title(own),
@@ -79,6 +88,49 @@ function paintLayers(buffer) {
   if (held?.dropped) held = null;
   outline($("hovered"), null);
   app.render();
+}
+
+/** The zoom from before a popup was open, and the popup to bring in sight. */
+let usual = null;
+let sought = null;
+
+/** Opens the menu or the tooltip of the bar in the picture, or closes it with `null`. They are
+ * small: the picture gets as large as the screen meanwhile. */
+export function showPopup(name) {
+  if (view.open === name) return;
+  if (!view.open) {
+    usual = view.zoom;
+    view.zoom = Math.max(zoom(), 1);
+  } else if (!name) {
+    view.zoom = usual;
+  }
+  view.open = sought = name;
+  draw();
+}
+
+function seek() {
+  const frame = (app.pictures.get(sought) ?? app.pictures.get("bar"))?.frame;
+  sought = null;
+  if (!frame) return;
+  const [x, y, width, height] = frame.map((length) => length * zoom());
+  const { clientWidth, clientHeight } = $("scroller");
+  $("scroller").scrollTo(x + width / 2 - clientWidth / 2 + 20, y + height / 2 - clientHeight / 2);
+}
+
+let playing = null;
+/** Plays how an element slides in, with the settings of now. */
+export async function play(id) {
+  await settled();
+  playing = id;
+  draw();
+}
+
+function slide(id) {
+  const { canvas, entrance } = pictureOf(id) ?? {};
+  if (!entrance) return;
+  const { from, duration, curve: [a, b, c, d] } = entrance;
+  const steps = Array.from({ length: 31 }, (_, index) => index / 30);
+  canvas.animate(steps.map((u) => ({ transform: `translateY(${from * (1 - (a + b * u + c * u * u + d * u * u * u)) * zoom()}px)` })), duration);
 }
 
 function box(node, [x, y, width, height], grow = 0) {
@@ -241,7 +293,7 @@ function snap(id, [x, y, width, height]) {
   const columns = [[edge, 0], [screen.width / 2, 0.5], [screen.width - edge, 1]];
   const rows = [[edge, 0], [screen.height / 2, 0.5], [screen.height - edge, 1]];
   for (const picture of app.pictures.values()) {
-    if (picture.id === pictureOf(id)?.id || (picture.id === "notifications")) continue;
+    if (picture.id === pictureOf(id)?.id || ["notifications", "launcher", "menu", "tooltip"].includes(picture.id)) continue;
     const [left, top, wide, high] = picture.frame;
     for (const part of [0, 0.5, 1]) {
       columns.push([left + wide * part, part]);

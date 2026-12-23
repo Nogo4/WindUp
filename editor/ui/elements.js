@@ -167,7 +167,7 @@ export function freeOffset(position) {
   const side = (x) => (x < width / 3 ? "left" : x > (width * 2) / 3 ? "right" : "center");
   let bottom = 0;
   for (const { id, frame: [x, y, wide, high] } of app.pictures.values()) {
-    if (id !== "notifications" && y < height / 2 && side(x + wide / 2) === position.split("-")[1]) bottom = Math.max(bottom, y + high);
+    if (!["notifications", "launcher", "menu", "tooltip"].includes(id) && y < height / 2 && side(x + wide / 2) === position.split("-")[1]) bottom = Math.max(bottom, y + high);
   }
   return bottom && bottom < height * 0.7 ? [0, Math.round(bottom)] : undefined;
 }

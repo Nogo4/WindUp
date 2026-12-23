@@ -1,3 +1,5 @@
+import { tried } from "./core.js";
+
 // What can be set on each element. The defaults are those of docs/configuration.md.
 //
 // A section has a title and fields, or a `list` of entries that each have the same fields.
@@ -6,6 +8,8 @@
 const number = (key, label, or, min, max, more = {}) => ({ path: [key].flat(), label, type: "number", or, min, max, ...more });
 const choice = (key, label, or, options) => ({ path: [key].flat(), label, type: "choice", or, options });
 const flag = (key, label, or) => ({ path: [key].flat(), label, type: "flag", or });
+/** Only shows at times: the eye puts it on what `as` colors. */
+const seen = (as, field) => ({ ...field, as });
 const text = (key, label, or = "", more = {}) => ({ path: [key].flat(), label, type: "text", or, ...more });
 const paint = (key, label, or = null, more = {}) => ({ path: [key].flat(), label, type: "paint", or, ...more });
 /** Only a plain color works there. */
@@ -44,7 +48,7 @@ const animation = (duration, at = "animation") => [
   number([at, "duration"], "Duration, ms", duration, 0, 2000, { step: 10 }),
   choice([at, "easing"], "Easing", "ease-out-cubic", Object.fromEntries(EASINGS.map((name) => [name, name]))),
 ];
-const ENTRANCE = { title: "Entrance", closed: true, fields: animation(250), note: "How it slides in when WindUp starts. 0 turns it off." };
+const ENTRANCE = { title: "Entrance", closed: true, plays: true, fields: animation(250), note: "How it slides in when WindUp starts. 0 turns it off." };
 const ACTIONS = ["taskmgr", "ms-settings:sound", "volume:mute", "volume:+5", "volume:-5", "media:play-pause", "media:next", "media:previous", "media:+10", "media:-10"];
 const CLICKS = {
   title: "Clicks", closed: true,
@@ -105,7 +109,10 @@ const INSIDE = [
   },
 ];
 const WHEN = {
-  title: "Conditions", closed: true, list: ["when"], name: "Condition", entry: { is: "hover" },
+  title: "Conditions", closed: true, list: ["when"], holds: (path, index) => [
+    // One that always holds: the processor is never below 0.
+    ...["is", "below"].map((key) => [[...path, index, key], undefined]), [[...path, index, "value"], "cpu"], [[...path, index, "from"], -1],
+  ], name: "Condition", entry: { is: "hover" },
   fields: [
     text("is", "While", "", { hint: "Any time", suggest: STATES }), text("value", "Value of", "", { hint: "None", suggest: NUMBERS }), amount("from", "From"), amount("below", "Below"),
     flag("visible", "Shown", true), text("text", "Text", "", { hint: "Same" }), paint("background", "Background"), paint("foreground", "Text color"), paint("border", "Border"), paint("fill", "Filled"),
@@ -140,8 +147,8 @@ export const ELEMENTS = {
         choice(["autohide", "mode"], "Hide it", "never", ["never", "overlap", "always"]), flag(["autohide", "edge"], "Back at the edge", true),
         number(["autohide", "peek"], "Left in sight", 0, 0, 40), number(["autohide", "show_delay"], "Back after, ms", 150, 0, 2000, { step: 10 }), number(["autohide", "hide_delay"], "Away after, ms", 600, 0, 3000, { step: 10 }),
       ] },
-      { title: "Menu", closed: true, fields: [...POPUP("menu"), number(["menu", "item_height"], "Row height", 32, 16, 80), number(["menu", "icon_size"], "Icon size", 16, 0, 48), paint(["menu", "hover"], "Selected", "#ffffff14")] },
-      { title: "Tooltips", closed: true, fields: [flag(["tooltip", "enabled"], "Shown", true), ...POPUP("tooltip"), number(["tooltip", "delay"], "After, ms", 400, 0, 2000, { step: 10 })] },
+      { title: "Menu", closed: true, opens: "menu", fields: [...POPUP("menu"), number(["menu", "item_height"], "Row height", 32, 16, 80), number(["menu", "icon_size"], "Icon size", 16, 0, 48), paint(["menu", "hover"], "Selected", "#ffffff14")] },
+      { title: "Tooltips", closed: true, opens: "tooltip", fields: [flag(["tooltip", "enabled"], "Shown", true), ...POPUP("tooltip"), number(["tooltip", "delay"], "After, ms", 400, 0, 2000, { step: 10 })] },
       ENTRANCE,
     ],
   },
@@ -150,7 +157,7 @@ export const ELEMENTS = {
     quick: () => [number("button_width", "Width", 28, 12, 100), corners(6, "button_radius"), number("gap", "Gap", 4, 0, 40), paint("active", "Current", "#ffffff2e")],
     sections: [
       { title: "Buttons", fields: [number("button_width", "Width", 28, 12, 100), corners(6, "button_radius"), number("gap", "Gap", 4, 0, 40), color("foreground", "Text")] },
-      { title: "Colors", fields: [paint("active", "Current", "#ffffff2e"), paint("shown", "On another display", "#ffffff12"), paint("hover", "Under pointer", "#ffffff1a"), paint("urgent", "Attention", "#f38ba873")] },
+      { title: "Colors", fields: [paint("active", "Current", "#ffffff2e"), seen("active", paint("shown", "On another display", "#ffffff12")), seen("active", paint("hover", "Under pointer", "#ffffff1a")), seen("active", paint("urgent", "Attention", "#f38ba873"))] },
       { title: "Text", closed: true, fields: FONT(13, 400) },
     ],
   },
@@ -162,7 +169,7 @@ export const ELEMENTS = {
         number("icon_size", "Icon size", 24, 12, 96), number("button_padding", "Icon margin", 8, 0, 40), corners(6, "button_radius"), number("gap", "Gap", 4, 0, 40),
         flag("titles", "Window titles", false), number("title_width", "Longest title", 140, 40, 500), choice("indicator", "Running mark", "line", ["line", "dot", "none"]), color("indicator_color", "Mark"),
       ] },
-      { title: "Colors", fields: [paint("active", "Current", "#ffffff24"), paint("hover", "Under pointer", "#ffffff14"), paint("pressed", "Held", "#ffffff0d"), paint("attention", "Attention", "#f38ba873"), color("foreground", "Text")] },
+      { title: "Colors", fields: [paint("active", "Current", "#ffffff24"), seen("active", paint("hover", "Under pointer", "#ffffff14")), seen("active", paint("pressed", "Held", "#ffffff0d")), seen("active", paint("attention", "Attention", "#f38ba873")), color("foreground", "Text")] },
       { title: "Windows", fields: [
         flag("pinned", "Pinned apps", true), choice("windows", "Listed", "monitor", { monitor: "This display", all: "All" }),
         choice("multi_window", "Same app", "stack", { stack: "One button", chain: "Each its own" }), choice("stack_click", "Its click", "cycle", { cycle: "Next one", list: "List" }), number("slide", "Slide, ms", 180, 0, 1000, { step: 10 }),
@@ -192,7 +199,7 @@ export const ELEMENTS = {
       ] },
       { title: "Place", fields: [...PLACE("top-right"), size("width", "Width", "auto"), size("height", "Height", "auto")] },
       { title: "Look", fields: [
-        paint("background", "Background", "#1e1e2e99"), paint("foreground", "Text", "#ffffff"), paint("icon_color", "Icon"), paint("hover_background", "Under pointer"), corners(10), padding(10),
+        paint("background", "Background", "#1e1e2e99"), paint("foreground", "Text", "#ffffff"), paint("icon_color", "Icon"), seen("background", paint("hover_background", "Under pointer")), corners(10), padding(10),
         number("spacing", "Icon gap", 8, 0, 60), choice("align", "Align", "center", ["left", "center", "right"]), ...BORDER,
       ] },
       { title: "Gauge", closed: true, fields: [
@@ -200,7 +207,7 @@ export const ELEMENTS = {
         ...[number(["gauge", "height"], "Thickness", 4, 1, 40), number(["gauge", "gap"], "Gap", 6, 0, 40), { ...corners(2), path: ["gauge", "radius"] }, paint(["gauge", "fill"], "Filled", "#89b4fa"), paint(["gauge", "track"], "Empty", "#ffffff26"), flag(["gauge", "drag"], "Can be dragged", false)]
           .map((field) => ({ ...field, inside: ["gauge"] })),
       ] },
-      { title: "Levels", closed: true, list: ["levels"], name: "Level", entry: { from: 80, foreground: "#f38ba8" }, fields: [number("from", "From, %", 0, 0, 100), paint("foreground", "Text"), paint("background", "Background"), paint("fill", "Gauge"), paint("border", "Border")], note: "The look from a percentage on. The highest one reached wins." },
+      { title: "Levels", closed: true, list: ["levels"], holds: (path, index) => [[path, [{ ...tried([...path, index]), from: 0 }]]], name: "Level", entry: { from: 80, foreground: "#f38ba8" }, fields: [number("from", "From, %", 0, 0, 100), paint("foreground", "Text"), paint("background", "Background"), paint("fill", "Gauge"), paint("border", "Border")], note: "The look from a percentage on. The highest one reached wins." },
       { title: "Text", fields: FONT(15, 600) }, { title: "Icon font", closed: true, fields: FONT(15, 600, "icon_font").map((field, index) => (index ? field : { ...field, or: "Segoe Fluent Icons" })) },
       SHADOW, CLICKS, WORDS, ENTRANCE,
     ],
@@ -246,7 +253,6 @@ export const ELEMENTS = {
   },
   launcher: {
     label: "Launcher", icon: "search",
-    note: "The launcher is not in the preview: open it with its shortcut once applied.",
     sections: [
       USE,
       { title: "Opening", fields: [text("keys", "Shortcut", "Win+A"), text("placeholder", "Empty text", "Search apps")] },
@@ -258,7 +264,7 @@ export const ELEMENTS = {
         paint("background", "Background", "#1e1e2ef5"), color("foreground", "Text", "#ffffff"), paint("hover", "Selected", "#ffffff1a"), corners(14), { ...corners(8, "item_radius"), label: "Row corners" },
         paint("border", "Border", "#ffffff1a"), BORDER[1],
       ] },
-      { title: "Text", fields: FONT(15, 400) }, { title: "Opening slide", closed: true, fields: animation(120) },
+      { title: "Text", fields: FONT(15, 400) }, { title: "Opening slide", closed: true, plays: true, fields: animation(120) },
     ],
   },
   wallpaper: { label: "Wallpaper", icon: "image", sections: [] },

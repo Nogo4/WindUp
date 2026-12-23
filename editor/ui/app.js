@@ -1,11 +1,11 @@
 // The interface. What is in the file, and everything done to it, belongs to the program: each
 // operation sent to `/api` answers with the whole new state, which is then shown.
 
-import { $, app, at, button, css, edit, h, icon, parseColor, pumping, resolve, send, settled, toast, view } from "./core.js";
+import { $, app, at, button, css, edit, endTrial, h, icon, pumping, resolve, send, setDemo, settleTrial, settled, toast, trying, view } from "./core.js";
 import { ELEMENTS, KINDS } from "./fields.js";
 import { DEFAULT_PLACE, base, contentOf, elements, freeOffset, kindOf, look, pictureOf, target, title, whereabouts } from "./elements.js";
-import { closePaint, row, segmented, updatePaint } from "./controls.js";
-import { draw, layout, renderWallpaper } from "./canvas.js";
+import { closeFonts, closePaint, eye, row, segmented, updatePaint } from "./controls.js";
+import { draw, layout, play, renderWallpaper, showPopup } from "./canvas.js";
 import { renderTree, reveal, shift } from "./tree.js";
 
 const post = (message) => window.ipc?.postMessage(message);
@@ -17,14 +17,20 @@ app.receive = (next) => {
   app.state = next;
   if (!next.monitors.some(({ number }) => number === view.monitor)) view.monitor = 1;
   if (view.selected && next.raw && !elements().some(({ id }) => id === view.selected)) view.selected = view.panel = null;
+  const tried = settleTrial();
   app.render();
-  if (!before || before.text !== next.text || JSON.stringify(before.monitors) !== JSON.stringify(next.monitors)) draw();
+  if (tried || !before || before.text !== next.text || JSON.stringify(before.monitors) !== JSON.stringify(next.monitors)) draw();
 };
 
 app.select = (id, panel) => {
   // The sample notification is only there while they are selected.
-  const other = (id === "notifications") !== (view.selected === "notifications");
-  if (id !== view.selected) closePaint();
+  const shown = ["notifications", "launcher"];
+  const other = id !== view.selected && (shown.includes(id) || shown.includes(view.selected));
+  if (id !== view.selected) {
+    closePaint();
+    showPopup(null);
+    setDemo(null);
+  }
   view.selected = id;
   view.panel = id && (panel ?? (ELEMENTS[kindOf(id)].quick ? (view.panel ?? "quick") : "all"));
   if (id && !ELEMENTS[kindOf(id)].quick) view.panel = "all";
@@ -119,14 +125,27 @@ function buildAll(id) {
       return built.map(({ node }) => node);
     };
     if (!section.list) {
-      fields.append(fold(section.title, section.closed, build(target(id)),
-        section.blocks && h("div", { class: "row" }, button("add", "Add a block", (event) => openMenu(event.currentTarget, blockItems(id)))), section.note && hint(section.note)));
+      const part = fold(section.title, section.closed, build(target(id)),
+        section.blocks && h("div", { class: "row" }, button("add", "Add a block", (event) => openMenu(event.currentTarget, blockItems(id)))), section.plays && h("div", { class: "row" }, button("play_arrow", "Play", () => play(id))), section.note && hint(section.note));
+      if (section.plays) part.addEventListener("change", () => play(id));
+      // Open in the panel, open in the picture.
+      if (section.opens) part.open = view.open === section.opens;
+      if (section.opens) part.addEventListener("toggle", () => {
+        if (part.open === (view.open === section.opens) || !part.isConnected) return;
+        showPopup(part.open ? section.opens : null);
+      });
+      fields.append(part);
       continue;
     }
     const path = [...base(id), ...section.list];
     const count = at(app.state.raw, path)?.length ?? 0;
+    const shows = (index) => {
+      const show = eye(JSON.stringify([path, index]), `${section.name} ${index + 1}`, () => section.holds(path, index));
+      rows.push(show);
+      return show.node;
+    };
     const entries = Array.from({ length: count }, (_, index) => h("div", { class: "group" },
-      h("h3", {}, `${section.name} ${index + 1}`, h("button", { type: "button", class: "plain", title: "Remove", "aria-label": `Remove ${section.name.toLowerCase()} ${index + 1}`, onclick: () => edit([[...path, index], undefined]) }, icon("close"))),
+      h("h3", {}, h("span", {}, `${section.name} ${index + 1}`), shows(index), h("button", { type: "button", class: "plain", title: "Remove", "aria-label": `Remove ${section.name.toLowerCase()} ${index + 1}`, onclick: () => { setDemo(null); edit([[...path, index], undefined]); } }, icon("close"))),
       build(target(id, [...path, index]))));
     fields.append(fold(section.title, section.closed && !count, entries,
       h("div", { class: "row" }, button("add", `Add a ${section.name.toLowerCase()}`, () => { folds.set(section.title, true); send({ op: "insert", list: path, entry: section.entry }); })), section.note && hint(section.note)));
@@ -218,11 +237,17 @@ async function duplicate(id) {
   if (await send({ op: "insert", list: path, index: index + 1, entry })) app.select(id.replace(/\d+$/, String(index + 1)));
 }
 
+/** An item of the menu that adds an entry, shown under the pointer. The place of a new card is
+ * known when the menu opens: later, the picture has the card itself. */
+function adding(name, label, list, entry, id) {
+  const offset = !id && freeOffset(entry.position ?? DEFAULT_PLACE[list]);
+  const placed = offset ? { ...entry, offset } : entry;
+  return [name, label, () => add(list, placed, id), () => ({ insert: { list: id ? [...base(id), "children"] : [list], entry: placed } })];
+}
+
 async function add(list, entry, id) {
   const path = base(id ?? list);
   const place = id ? [...path, "children"] : path;
-  const offset = !id && freeOffset(entry.position ?? DEFAULT_PLACE[list]);
-  if (offset) entry = { ...entry, offset };
   if (!(await send({ op: "insert", list: place, entry }))) return;
   const index = at(app.state.raw, place).length - 1;
   app.select(id ? `${id}/${index}` : `${list}.${index}`);
@@ -234,14 +259,15 @@ const blockItems = (id) => [[`In ${title(id).toLowerCase()}`, [
   ["linear_scale", "Gauge", { gauge: "cpu", width: 100, height: 6, radius: 3 }], ["donut_large", "Ring", { ring: "cpu", width: 44, height: 44 }],
   ["image", "Picture", { image: "media.cover", width: 48, height: 48, radius: 8 }], ["grid_view", "Group", { layout: "column", gap: 4, children: [{ text: "Title" }, { text: "Text", font: { size: 12, weight: 400 } }] }],
   ["crop_square", "Shape", { width: 40, height: 40, radius: 8, background: "#ffffff26" }], ["align_horizontal_center", "Stretching space", { width: "fill" }],
-].map(([name, label, entry]) => [name, label, () => add("children", entry, id)])]];
+].map(([name, label, entry]) => adding(name, label, "children", entry, id))]];
 
 const BOX = { padding: 14, gap: 12, radius: 14, background: "#1e1e2ecc", foreground: "#ffffff" };
+// In the middle, where the menu that adds them does not hide them.
 const CARDS = [
-  ["speed", "Card with a reading", { name: "processor", position: "top-left", ...BOX, children: [{ ring: "cpu", width: 40, height: 40 }, { layout: "column", align: "start", children: [{ text: "Processor", font: { size: 12, weight: 400 } }, { text: "{cpu.usage}%", font: { size: 18 } }] }] }],
+  ["speed", "Card with a reading", { name: "processor", position: "top-center", ...BOX, children: [{ ring: "cpu", width: 40, height: 40 }, { layout: "column", align: "start", children: [{ text: "Processor", font: { size: 12, weight: 400 } }, { text: "{cpu.usage}%", font: { size: 18 } }] }] }],
   ["schedule", "Card with the time", { name: "clock", position: "top-center", ...BOX, children: [{ text: "{time.hour}:{time.minute}", font: { size: 34 } }, { layout: "column", align: "start", children: [{ text: "{time.weekday}" }, { text: "{time.day} {time.month_name}", font: { size: 13, weight: 400 } }] }] }],
-  ["music_note", "Card with the music", { name: "music", position: "top-left", ...BOX, children: [{ image: "media.cover", width: 48, height: 48, radius: 8 }, { layout: "column", align: "start", children: [{ text: "{media.title}" }, { text: "{media.artist}", font: { size: 13, weight: 400 } }] }] }],
-  ["crop_square", "Empty card", { name: "card", position: "top-left", ...BOX, children: [] , width: 160, height: 80 }],
+  ["music_note", "Card with the music", { name: "music", position: "top-center", ...BOX, children: [{ image: "media.cover", width: 48, height: 48, radius: 8 }, { layout: "column", align: "start", children: [{ text: "{media.title}" }, { text: "{media.artist}", font: { size: 13, weight: 400 } }] }] }],
+  ["crop_square", "Empty card", { name: "card", position: "top-center", ...BOX, children: [] , width: 160, height: 80 }],
 ];
 
 function openAdd(anchor) {
@@ -255,20 +281,22 @@ function openAdd(anchor) {
     }], ["palette", "Color", () => { app.select("vars"); edit([["vars", `color-${Object.keys(app.state.raw.vars ?? {}).length + 1}`], "#58d3ee"]); }]]]]);
   }
   const single = ["bar", "clock", "notifications", "launcher"].filter((id) => !config[id])
-    .map((id) => [ELEMENTS[id].icon, ELEMENTS[id].label, async () => { if (await edit([[id], {}])) app.select(id); }]);
+    .map((id) => [ELEMENTS[id].icon, ELEMENTS[id].label, async () => { if (await edit([[id], {}])) app.select(id); }, () => ({ edits: [[[id], {}]] })]);
   const selected = view.selected && ["group", "shape"].includes(contentOf(view.selected)) ? blockItems(view.selected) : [];
   openMenu(anchor, [
     ...selected, ...(single.length ? [["Elements", single]] : []),
-    ["Cards", CARDS.map(([name, label, entry]) => [name, label, () => add("cards", entry)])],
-    ["Widgets", Object.entries(KINDS).map(([kind, [label, name]]) => [name, label, () => add("widgets", { kind })])],
+    ["Cards", CARDS.map(([name, label, entry]) => adding(name, label, "cards", entry))],
+    ["Widgets", Object.entries(KINDS).map(([kind, [label, name]]) => adding(name, label, "widgets", { kind }))],
   ]);
 }
 
 function openMenu(anchor, groups) {
   const menu = $("menu");
   if (!menu.hidden) return closeMenu();
-  menu.replaceChildren(...groups.flatMap(([name, items]) => [h("h3", {}, name), ...items.map(([glyph, label, action]) =>
-    h("button", { type: "button", role: "menuitem", onclick: () => { closeMenu(); action(); } }, icon(glyph), label))]));
+  menu.replaceChildren(...groups.flatMap(([name, items]) => [h("h3", {}, name), ...items.map(([glyph, label, action, what]) => {
+    const item = h("button", { type: "button", role: "menuitem", onclick: () => { hideMenu(); action(); } }, icon(glyph), label);
+    return what ? trying(item, what) : item;
+  })]));
   menu.hidden = false;
   menu.anchor = anchor;
   const near = anchor.getBoundingClientRect();
@@ -276,7 +304,8 @@ function openMenu(anchor, groups) {
   menu.style.top = `${Math.max(54, Math.min(near.bottom + 4, innerHeight - menu.offsetHeight - 8))}px`;
   menu.querySelector("button").focus();
 }
-const closeMenu = () => { $("menu").hidden = true; };
+const hideMenu = () => { $("menu").hidden = true; };
+const closeMenu = () => { hideMenu(); endTrial(); };
 
 // ── Everything around ───────────────────────────────────────────────────────
 
@@ -405,6 +434,8 @@ function show(tab) {
     if (view.tab in kept) kept[view.tab] = view.selected;
     view.tab = tab;
     closePaint();
+    showPopup(null);
+    setDemo(null);
     if (tab in kept) { view.selected = kept[tab]; view.panel = tab === "look" ? "all" : kept[tab] && "quick"; }
   }
   $("desktop-view").hidden = tab === "file";
@@ -453,6 +484,7 @@ for (const tab of document.querySelectorAll("[data-tab]")) tab.onclick = () => s
 document.addEventListener("pointerdown", ({ target }) => {
   if (!$("menu").hidden && !target.closest("#menu") && !$("menu").anchor.contains(target)) closeMenu();
   if (!target.closest("#paint, .swatch, #toast")) closePaint();
+  if (!target.closest("#fonts, [role=combobox]")) closeFonts();
 });
 document.addEventListener("contextmenu", (event) => { if (!event.target.closest("input, textarea")) event.preventDefault(); });
 document.addEventListener("keydown", (event) => {
@@ -460,7 +492,7 @@ document.addEventListener("keydown", (event) => {
   const editing = event.target.closest("textarea, select, input:not([type=range], [type=checkbox], [type=color])");
   const key = event.key.toLowerCase();
   if (key === "escape") {
-    if (!$("menu").hidden) { closeMenu(); $("menu").anchor.focus(); } else if (!$("paint").hidden) closePaint(); else app.select(null);
+    if (!$("menu").hidden) { closeMenu(); $("menu").anchor.focus(); } else if (!$("fonts").hidden) closeFonts(); else if (!$("paint").hidden) closePaint(); else app.select(null);
   } else if (event.ctrlKey && !editing && (key === "z" || key === "y")) {
     event.preventDefault();
     $(key === "y" || event.shiftKey ? "redo" : "undo").click();
@@ -502,6 +534,7 @@ for (const [side, [cursor, place]] of Object.entries(EDGES)) {
 
 // ── Start ───────────────────────────────────────────────────────────────────
 
+$("inspector").addEventListener("scroll", closeFonts, { capture: true });
 buildReadings();
 show("desktop");
 send({ op: "state" });

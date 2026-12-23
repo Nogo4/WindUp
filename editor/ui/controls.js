@@ -5,7 +5,7 @@
 
 import { CONTENTS, READINGS } from "./fields.js";
 import {
-  $, VARIABLE, app, at, clamp, css, edit, gesture, h, icon, isTable, paintNames, paintOn, parseColor, resolve, same, send, toast, withOpacity, writeColor,
+  $, VARIABLE, app, at, clamp, css, edit, gesture, h, icon, isTable, paintNames, paintOn, parseColor, resolve, same, send, toast, trying, withOpacity, writeColor, demo, endTrial, keepTrial, setDemo, startTrial, tried,
 } from "./core.js";
 import { contentOf, frameOf, look, modules, parts } from "./elements.js";
 
@@ -127,7 +127,7 @@ function text(target, field, compact, parse = (typed) => typed) {
   }
   const extra = [];
   if (field.suggest) extra.push(suggestions(input, field.suggest));
-  if (field.fonts) extra.push(suggestions(input, app.fonts));
+  if (field.fonts) fontList(target, field, input);
   if (field.readings) {
     extra.push(insertReading(target, (reading) => {
       const place = input.selectionStart ?? input.value.length;
@@ -136,6 +136,68 @@ function text(target, field, compact, parse = (typed) => typed) {
     }));
   }
   return { node: [input, ...extra], update(value) { if (!focused(input)) input.value = value ?? ""; } };
+}
+
+let fontsOf = null;
+export function closeFonts(chosen) {
+  if (!fontsOf) return;
+  fontsOf.setAttribute("aria-expanded", "false");
+  fontsOf = null;
+  $("fonts").hidden = true;
+  if (chosen === true) keepTrial(); else endTrial();
+}
+
+/** The installed fonts under the input, each with a sample. The focus stays in the input. */
+function fontList(target, field, input) {
+  const list = $("fonts");
+  let current = null;
+  const choose = (name) => { input.value = name; closeFonts(true); set(target, field.path, name); };
+  const edits = (name) => ({ edits: [[[...target.path, ...field.path], name]] });
+  const mark = (option) => {
+    current?.setAttribute("aria-selected", "false");
+    current = option;
+    current?.setAttribute("aria-selected", "true");
+    current?.scrollIntoView({ block: "nearest" });
+  };
+  const open = (typed = "") => {
+    const names = app.fonts.filter((name) => name.toLowerCase().includes(typed.toLowerCase()));
+    if (!names.length) return closeFonts();
+    current = null;
+    list.replaceChildren(...names.map((name) => {
+      const sample = h("span", { class: "sample" }, "Aa 12:45");
+      sample.style.fontFamily = `"${name.replaceAll('"', "")}"`;
+      // The input keeps the focus.
+      const option = h("div", { role: "option", onpointerdown: (event) => event.preventDefault(), onclick: () => choose(name) }, h("span", {}, name), sample);
+      option.name = name;
+      return trying(option, () => edits(name));
+    }));
+    list.hidden = false;
+    fontsOf = input;
+    input.setAttribute("aria-expanded", "true");
+    const near = input.getBoundingClientRect();
+    list.style.left = `${clamp(near.right - list.offsetWidth, 8, innerWidth)}px`;
+    list.style.top = `${near.bottom + 4 + list.offsetHeight > innerHeight - 8 ? near.top - 4 - list.offsetHeight : near.bottom + 4}px`;
+    mark([...list.children].find(({ name }) => name === (typed || input.value)));
+  };
+  input.setAttribute("role", "combobox");
+  input.setAttribute("aria-expanded", "false");
+  input.setAttribute("aria-controls", "fonts");
+  input.addEventListener("click", () => { if (fontsOf !== input) open(); });
+  input.addEventListener("input", () => open(input.value));
+  input.addEventListener("blur", closeFonts);
+  input.addEventListener("keydown", (event) => {
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      if (fontsOf !== input) return open();
+      const all = [...list.children];
+      mark(all.at((all.indexOf(current) + (event.key === "ArrowDown" ? 1 : current ? -1 : 0)) % all.length));
+      startTrial(() => edits(current.name));
+    } else if (fontsOf === input && event.key === "Enter" && current) {
+      event.stopImmediatePropagation();
+      choose(current.name);
+    }
+    // Before the one that leaves the input on Enter.
+  }, { capture: true });
 }
 
 /** What an input of the kind `size` holds: a number, or `auto`, `fill`, `50%`. */
@@ -161,8 +223,10 @@ function picture(target, field) {
 
 // ── Choices ─────────────────────────────────────────────────────────────────
 
-export function segmented(label, options, choose) {
+/** `edits` tells what a choice would write, to show it under the pointer. */
+export function segmented(label, options, choose, edits) {
   const buttons = Object.entries(options).map(([value, name]) => [value, h("button", { type: "button", onclick: () => choose(value) }, name)]);
+  if (edits) for (const [value, node] of buttons) trying(node, () => ({ edits: edits(value) }));
   return {
     node: h("div", { class: "segmented", role: "group", "aria-label": label }, buttons.map(([, each]) => each)),
     update(value) { for (const [each, node] of buttons) node.setAttribute("aria-pressed", String(each === value)); },
@@ -177,7 +241,7 @@ function dropdown(label, options, choose) {
 function choice(target, field) {
   const options = Array.isArray(field.options) ? Object.fromEntries(field.options.map((option) => [option, option[0].toUpperCase() + option.slice(1)])) : field.options;
   if (Object.values(options).join("").length <= 20) {
-    const group = segmented(field.label, options, (value) => set(target, field.path, value));
+    const group = segmented(field.label, options, (value) => set(target, field.path, value), (value) => [[[...target.path, ...field.path], value]]);
     return { node: [group.node], update: group.update };
   }
   return dropdown(field.label, options, (value) => set(target, field.path, value));
@@ -192,11 +256,11 @@ function monitors(target, field) {
 
 function position(target, field) {
   const all = ["top", "bottom"].flatMap((y) => ["left", "center", "right"].map((x) => `${y}-${x}`));
-  const cells = all.map((place) => h("button", {
-    type: "button", title: place.replace("-", " "), "aria-label": place.replace("-", " "),
-    // From one corner to another, what it was moved by makes no sense.
-    onclick: () => edit([[...target.path, ...field.path], place], [[...target.path, "offset"], undefined]),
-  }));
+  // From one corner to another, what it was moved by makes no sense.
+  const edits = (place) => [[[...target.path, ...field.path], place], [[...target.path, "offset"], undefined]];
+  const cells = all.map((place) => trying(h("button", {
+    type: "button", title: place.replace("-", " "), "aria-label": place.replace("-", " "), onclick: () => edit(...edits(place)),
+  }), () => ({ edits: edits(place) })));
   return {
     node: [h("div", { class: "places", role: "group", "aria-label": field.label }, cells)],
     update(value) { cells.forEach((cell, index) => cell.setAttribute("aria-pressed", String(all[index] === value))); },
@@ -219,7 +283,7 @@ function toggle(target, field) {
 function module(target, field) {
   const other = field.module === "tasks" ? "workspaces" : "tasks";
   const bar = () => ({ ...app.state.config.bar, ...at(app.state.config, target.path) });
-  const control = segmented(field.label, { off: "Off", left: "Left", center: "Center", right: "Right" }, (part) => {
+  const moved = (part) => {
     const edits = [];
     for (const [name, list] of Object.entries(parts(bar()))) {
       let next = list.filter((each) => each !== field.module);
@@ -227,8 +291,12 @@ function module(target, field) {
       if (name === part) next = next.includes(other) && field.module === "tasks" ? [...next, "tasks"] : [field.module, ...next];
       if (!same(next, list)) edits.push([[...target.path, name], next]);
     }
+    return edits;
+  };
+  const control = segmented(field.label, { off: "Off", left: "Left", center: "Center", right: "Right" }, (part) => {
+    const edits = moved(part);
     if (edits.length) edit(...edits);
-  });
+  }, moved);
   return { node: [control.node], update() { control.update(modules(bar())[field.module] ?? "off"); } };
 }
 
@@ -253,13 +321,11 @@ function contents(target) {
 function styles(target, field) {
   const names = Object.keys(app.state.raw?.styles ?? {}).filter((name) => !(target.path[0] === "styles" && target.path[1] === name));
   let used = [];
-  const chips = names.map((name) => h("button", {
-    type: "button", class: "chip",
-    onclick: () => {
-      const next = used.includes(name) ? used.filter((each) => each !== name) : [...used, name];
-      if (next.length) set(target, field.path, next.length === 1 ? next[0] : next); else unset(target, field.path);
-    },
-  }, name));
+  const edits = (name) => {
+    const next = used.includes(name) ? used.filter((each) => each !== name) : [...used, name];
+    return [[[...target.path, ...field.path], next.length > 1 ? next : next[0]]];
+  };
+  const chips = names.map((name) => trying(h("button", { type: "button", class: "chip", onclick: () => edit(...edits(name)) }, name), () => ({ edits: edits(name) })));
   return {
     node: [h("div", { class: "chips" }, chips)],
     update(_, raw) {
@@ -315,7 +381,8 @@ function swatches(target, field) {
   const now = look(target, field.path).value;
   const inUse = (name) => same(resolve(`$${name}`), now);
   const names = paintNames().sort((a, b) => inUse(b) - inUse(a)).slice(0, 5);
-  const buttons = names.map((name) => h("button", { class: "swatch", type: "button", title: name, "aria-label": name, onclick: () => set(target, field.path, `$${name}`) }));
+  const buttons = names.map((name) => trying(h("button", { class: "swatch", type: "button", title: name, "aria-label": name, onclick: () => set(target, field.path, `$${name}`) }),
+    () => ({ edits: [[[...target.path, ...field.path], `$${name}`]] })));
   const other = h("button", { class: "swatch any", type: "button", title: "Another color", "aria-label": "Another color", onclick: () => openPaint(other, target, field) });
   return {
     node: [h("div", { class: "swatches" }, buttons, other)],
@@ -450,7 +517,7 @@ function buildPaint(mode, first) {
 
   const names = paintNames(field.plain).filter((name) => !(target.path[0] === "vars" && field.path[0] === name));
   if (names.length) {
-    const buttons = names.map((name) => h("button", { class: "swatch", type: "button", title: `$${name}`, "aria-label": name, onclick: () => write(`$${name}`) }));
+    const buttons = names.map((name) => trying(h("button", { class: "swatch", type: "button", title: `$${name}`, "aria-label": name, onclick: () => write(`$${name}`) }), () => ({ edits: [[path, `$${name}`]] })));
     updates.push((_, raw) => buttons.forEach((each, index) => {
       paintOn(each, resolve(`$${names[index]}`));
       each.setAttribute("aria-pressed", String(typeof raw === "string" && VARIABLE.exec(raw)?.[1] === names[index]));
@@ -469,6 +536,24 @@ function buildPaint(mode, first) {
   }
   $("paint").replaceChildren(...nodes);
   return updates;
+}
+
+/** Keeps something in sight that only shows at times. */
+export function eye(key, label, edits) {
+  const node = h("button", {
+    type: "button", class: "eye", title: "Show it in the picture", "aria-label": `${label}: show it in the picture`,
+    onclick: () => { if (demo.key === key) setDemo(null); else setDemo(key, edits); app.render(); },
+  });
+  return {
+    node,
+    update() {
+      const on = demo.key === key;
+      if (node.on === on) return;
+      node.on = on;
+      node.setAttribute("aria-pressed", String(on));
+      node.replaceChildren(icon(on ? "visibility" : "visibility_off"));
+    },
+  };
 }
 
 // ── Rows ────────────────────────────────────────────────────────────────────
@@ -490,7 +575,12 @@ export function row(target, field, compact) {
   const reset = !compact && field.path.length > 0
     ? h("button", { type: "button", class: "reset", title: "Back to the default", "aria-label": `${field.label}: back to the default`, onclick: () => unset(target, field.path) }, icon("undo"))
     : null;
-  const node = h("div", { class: "row" }, h("span", { class: "name" }, field.label), holder, elsewhere, reset);
+  const own = [...target.path, ...field.path];
+  const show = field.as && !compact && eye(JSON.stringify(own), field.label, () => {
+    const value = tried(own) ?? look(target, field.path).value ?? field.or;
+    return value === null ? [] : [[[...target.path, field.as], value]];
+  });
+  const node = h("div", { class: "row" }, h("span", { class: "name" }, field.label), holder, elsewhere, show && show.node, reset);
   return {
     node,
     update() {
@@ -498,6 +588,7 @@ export function row(target, field, compact) {
         node.hidden = !isTable(look(target, field.inside).value);
         if (node.hidden) return;
       }
+      if (show) show.update();
       const { raw, value } = field.path.length ? look(target, field.path) : {};
       const now = value ?? field.or;
       const fit = fits(field, control, now);

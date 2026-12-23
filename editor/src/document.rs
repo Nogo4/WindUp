@@ -33,6 +33,14 @@ pub struct Edit {
     pub value: Option<Json>,
 }
 
+/// A new entry of a list, at the end without an `index`.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct Insert {
+    pub list: Vec<Key>,
+    pub index: Option<usize>,
+    pub entry: Map<String, Json>,
+}
+
 pub struct Document {
     path: PathBuf,
     /// As in the file, or as it will be. Lines end with `\n` only.
@@ -220,6 +228,26 @@ impl Document {
         )?;
         self.write(document.to_string(), None);
         Ok(())
+    }
+
+    /// The text as it would be with these changes, which are not made.
+    pub fn tried(&self, edits: &[Edit], insert: Option<&Insert>) -> anyhow::Result<String> {
+        let mut document = Self {
+            path: self.path.clone(),
+            text: self.text.clone(),
+            saved: None,
+            crlf: self.crlf,
+            undo: Vec::new(),
+            redo: Vec::new(),
+            gesture: None,
+        };
+        if let Some(Insert { list, index, entry }) = insert {
+            document.insert(list, *index, entry)?;
+        }
+        if !edits.is_empty() {
+            document.edit(edits, None)?;
+        }
+        Ok(document.text)
     }
 
     /// Moves an entry of a list before the one at `index` of a list, the same or another. Both
@@ -1016,6 +1044,20 @@ mod tests {
         assert_eq!(set(json!(["cards", 0, "radius"]), json!(5)), 2);
         assert_eq!(set(json!(["clock"]), json!({})), 3);
         assert_eq!(set(json!(["bar", "height"]), json!(48)), 2);
+    }
+
+    #[test]
+    fn trying_changes_nothing() {
+        let document = document("[bar]\nheight = 48 # tall\n");
+        let edits: Vec<Edit> =
+            serde_json::from_value(json!([{ "path": ["bar", "height"], "value": 60 }])).unwrap();
+        let insert: Insert =
+            serde_json::from_value(json!({ "list": ["widgets"], "entry": { "kind": "cpu" } }))
+                .unwrap();
+        let tried = document.tried(&edits, Some(&insert)).unwrap();
+        assert!(tried.contains("height = 60 # tall") && tried.contains("[[widgets]]"));
+        assert_eq!(document.text(), "[bar]\nheight = 48 # tall\n");
+        assert_eq!((document.can_undo(), document.changes()), (false, 0));
     }
 
     #[test]

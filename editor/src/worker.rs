@@ -6,16 +6,16 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 
 use anyhow::Context;
 use serde::Deserialize;
-use serde_json::{Map, Value as Json, json};
+use serde_json::{Value as Json, json};
 use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
 use windup::config::load;
 use windup::model::Monitor;
 use windup::platform::display;
-use windup::preview::{self, Picture, Preview, Readings};
+use windup::preview::{self, Picture, Popup, Preview, Readings};
 use windup::render::{Rect, Screen};
 use windup::sources;
 
-use crate::document::{Document, Edit, Key};
+use crate::document::{Document, Edit, Insert, Key};
 use crate::{dialog, runner};
 
 /// More would not be seen, and takes long to draw.
@@ -43,12 +43,7 @@ enum Operation {
         /// The edits of one gesture are undone together.
         gesture: Option<String>,
     },
-    /// Add an entry to a list, at the end without an `index`.
-    Insert {
-        list: Vec<Key>,
-        index: Option<usize>,
-        entry: Map<String, Json>,
-    },
+    Insert(Insert),
     /// Put an entry of a list before the one at `index` in `list`.
     Move {
         from: Vec<Key>,
@@ -90,6 +85,11 @@ struct Drawing {
     volume: u8,
     playing: bool,
     notification: bool,
+    open: Option<Popup>,
+    /// Shown without being made: what the pointer is over, what a setting looks like in use.
+    #[serde(default)]
+    edits: Vec<Edit>,
+    insert: Option<Insert>,
 }
 
 /// Starts the thread. It ends when the sender is dropped.
@@ -170,7 +170,9 @@ impl Worker {
         match operation {
             Operation::State => Ok(()),
             Operation::Edit { edits, gesture } => document.edit(&edits, gesture),
-            Operation::Insert { list, index, entry } => document.insert(&list, index, &entry),
+            Operation::Insert(Insert { list, index, entry }) => {
+                document.insert(&list, index, &entry)
+            }
             Operation::Move { from, list, index } => document.relocate(&from, &list, index),
             Operation::RenameVariable { old, new } => document.rename_variable(&old, &new),
             Operation::PickPicture { path } => {
@@ -189,7 +191,7 @@ impl Worker {
                     None => document.insert(
                         &[Key::Name("wallpapers".into())],
                         None,
-                        &Map::from_iter([("file".into(), file)]),
+                        &serde_json::Map::from_iter([("file".into(), file)]),
                     ),
                 }
             }
@@ -259,14 +261,19 @@ impl Worker {
     fn draw(&mut self, body: &[u8]) -> anyhow::Result<Vec<u8>> {
         let drawing: Drawing = serde_json::from_slice(body).context("reading the request")?;
         let monitor = monitor(drawing.monitor)?;
-        let text = self.document.text().to_owned();
+        let tried = self
+            .document
+            .tried(&drawing.edits, drawing.insert.as_ref())
+            // Only a preview: what comes from elsewhere, say, is shown as it is.
+            .inspect_err(|e| log::debug!("trying: {e:#}"));
+        let text = tried.unwrap_or_else(|_| self.document.text().to_owned());
         let readings = Readings {
             cpu: drawing.cpu.min(100),
             memory: drawing.memory.min(100),
             volume: drawing.volume.min(100),
             playing: drawing.playing,
             notification: drawing.notification,
-            open: None,
+            open: drawing.open,
         };
         let pictures = self.preview()?.draw(
             load::parse(&text),
@@ -327,6 +334,11 @@ fn pack(pictures: &[Picture]) -> anyhow::Result<Vec<u8>> {
                     .iter()
                     .map(|(path, at)| json!([path, rect(*at)]))
                     .collect::<Vec<_>>(),
+                "entrance": picture.entrance.as_ref().map(|slide| json!({
+                    "from": slide.from,
+                    "duration": slide.duration.as_millis() as u64,
+                    "curve": slide.easing.cubic(),
+                })),
                 "bounds": rect(picture.bounds),
                 "size": picture.size,
             })
@@ -343,6 +355,10 @@ fn pack(pictures: &[Picture]) -> anyhow::Result<Vec<u8>> {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
+    use windup::render::{AnimatedProperty, Animation, Easing};
+
     use super::*;
 
     #[test]
@@ -357,7 +373,13 @@ mod tests {
             id: "bar".into(),
             frame: rect,
             blocks: vec![(vec![0, 2], rect)],
-            entrance: None,
+            entrance: Some(Animation {
+                property: AnimatedProperty::OffsetY,
+                from: -60.0,
+                to: 0.0,
+                duration: Duration::from_millis(250),
+                easing: Easing::Linear,
+            }),
             bounds: rect,
             size: (1, 1),
             pixels: vec![9, 8, 7, 6],
@@ -370,6 +392,7 @@ mod tests {
             json!([{
                 "id": "bar", "frame": [1.0, 2.0, 3.0, 4.0], "bounds": [1.0, 2.0, 3.0, 4.0],
                 "blocks": [[[0, 2], [1.0, 2.0, 3.0, 4.0]]], "size": [1, 1],
+                "entrance": { "from": -60.0, "duration": 250, "curve": [0.0, 1.0, 0.0, 0.0] },
             }])
         );
         assert_eq!(packed[4 + length..], [9, 8, 7, 6]);
