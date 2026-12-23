@@ -1,28 +1,20 @@
-mod app;
 mod cli;
-mod components;
-mod config;
-mod desktop;
-mod model;
-mod platform;
-mod render;
-mod sources;
 
 use std::path::Path;
 
-use app::App;
-use components::Action;
-use config::{Bind, BindAction, Config, OpenState};
-use desktop::Desktop;
-use model::{Event, ImageStore, PixelRect, Shortcut, Target, Topic};
-use platform::opening::MaximizeOnOpen;
-use platform::taskbar::Taskbar;
-use platform::wallpaper::Wallpapers;
-use platform::workspaces::WorkspaceManager;
-use platform::{display, message_loop};
-use render::Screen;
-use render::dcomp::DCompBackend;
-use sources::{Sources, SwallowedShortcuts};
+use windup::app::App;
+use windup::components::Action;
+use windup::config::{self, Bind, BindAction, Config, OpenState};
+use windup::desktop::Desktop;
+use windup::model::{Event, ImageStore, PixelRect, Shortcut, Target, Topic};
+use windup::platform::opening::MaximizeOnOpen;
+use windup::platform::taskbar::Taskbar;
+use windup::platform::wallpaper::Wallpapers;
+use windup::platform::workspaces::WorkspaceManager;
+use windup::platform::{self, display, message_loop};
+use windup::render::Screen;
+use windup::render::dcomp::DCompBackend;
+use windup::sources::{Sources, SwallowedShortcuts};
 
 fn main() -> anyhow::Result<()> {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
@@ -251,7 +243,7 @@ fn run_binds(
 /// Carries out what a component asked for.
 fn perform(action: Action, sources: &Sources, workspaces: Option<&mut WorkspaceManager>) {
     use platform::window;
-    use sources::TasksCommand;
+    use windup::sources::TasksCommand;
 
     match action {
         Action::Focus(id) => window::focus(id),
