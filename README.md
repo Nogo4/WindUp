@@ -185,6 +185,17 @@ cargo clippy --all-targets
 cargo fmt --all
 ```
 
+To build the installer, get [Inno Setup](https://jrsoftware.org/isinfo.php) 6.6 or later, then run the script:
+
+```powershell
+winget install JRSoftware.InnoSetup
+powershell -ExecutionPolicy Bypass -File installer\build.ps1
+```
+
+It writes `target\installer\WindUp-Setup-<version>.exe`, which installs WindUp and its editor for the current
+user, without administrator rights. The version is the one in `editor/Cargo.toml`. Updating or uninstalling
+stops WindUp first, and leaves your config alone.
+
 | Folder | Contents |
 |---|---|
 | `src/config` | Reads and checks the TOML file |
@@ -195,6 +206,7 @@ cargo fmt --all
 | `src/platform` | Windows, monitors, the taskbar and other system calls |
 | `src/preview.rs` | Draws a config into pictures, for the editor |
 | `editor` | The editor: a small program (`src`) around a web page (`ui`) |
+| `installer` | The installer of both programs |
 
 ## Contributing
 
