@@ -1,6 +1,7 @@
 mod cli;
 
 use std::path::Path;
+use std::time::Duration;
 
 use windup::app::App;
 use windup::components::Action;
@@ -11,17 +12,32 @@ use windup::platform::opening::MaximizeOnOpen;
 use windup::platform::taskbar::Taskbar;
 use windup::platform::wallpaper::Wallpapers;
 use windup::platform::workspaces::WorkspaceManager;
-use windup::platform::{self, display, message_loop};
+use windup::platform::{self, display, instance, message_loop};
 use windup::render::Screen;
 use windup::render::dcomp::DCompBackend;
 use windup::sources::{Sources, SwallowedShortcuts};
+
+/// Everything WindUp changed is put back before it is gone: windows, taskbar, wallpapers.
+const STOP_TIMEOUT: Duration = Duration::from_secs(15);
 
 fn main() -> anyhow::Result<()> {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
 
     let args = cli::parse(std::env::args().skip(1))?;
+    if args.stop {
+        let stopped = instance::stop(STOP_TIMEOUT)?;
+        log::info!(
+            "{}",
+            if stopped {
+                "WindUp stopped"
+            } else {
+                "WindUp is not running"
+            }
+        );
+        return Ok(());
+    }
     // Before touching any window or the taskbar.
-    let _instance = platform::instance::SingleInstance::acquire()?;
+    let instance = instance::SingleInstance::acquire()?;
     let path = match args.config {
         Some(path) => path,
         None => config::default_path()?,
@@ -124,6 +140,7 @@ fn main() -> anyhow::Result<()> {
         send_window_areas(&mut areas, &mut app);
     }
 
+    instance.on_stop(message_loop::quitter())?;
     log::info!("WindUp started, Ctrl+C to quit");
     message_loop::run(|msg| {
         sources.translate(msg, |event| {
