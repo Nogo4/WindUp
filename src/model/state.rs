@@ -1,9 +1,9 @@
 use std::collections::HashSet;
 
 use super::{
-    AudioDevice, BluetoothDevice, Connection, Disk, Event, KeyboardLayout, LocalTime, LockKeys,
-    MediaSession, MediaSessionId, Memory, Notification, Pin, PixelRect, Point, PowerSource,
-    RadioState, Task, Throughput, Volume, WifiConnection, WindowId, WorkspaceInfo,
+    App, AudioDevice, BluetoothDevice, Connection, Disk, Event, KeyboardLayout, LocalTime,
+    LockKeys, MediaSession, MediaSessionId, Memory, Notification, Pin, PixelRect, Point,
+    PowerSource, RadioState, Task, Throughput, Volume, WifiConnection, WindowId, WorkspaceInfo,
 };
 
 /// Everything known about the system, built from events. Components render from it, so a
@@ -14,6 +14,8 @@ pub struct State {
     /// The notification center, newest first. `None` until the source has read it, so the
     /// notifications found at startup can be told apart from the ones arriving afterwards.
     pub notifications: Option<Vec<Notification>>,
+    /// The installed applications, by name. `None` until the source has read them.
+    pub apps: Option<Vec<App>>,
     /// The windows a task list shows.
     pub tasks: Vec<Task>,
     /// The applications pinned to the bar, in their order.
@@ -68,6 +70,7 @@ impl State {
             Event::Tick(time) => self.time = Some(*time),
             Event::MouseMoved(at) | Event::MouseButton { at, .. } => self.cursor = Some(*at),
             Event::Tasks(tasks) => self.tasks = tasks.clone(),
+            Event::Apps(apps) => self.apps = Some(apps.clone()),
             Event::Pins(pins) => self.pins = pins.clone(),
             Event::WindowFocused(window) => {
                 self.focused = Some(window.id);
@@ -173,8 +176,7 @@ impl State {
             | Event::Idle(_)
             | Event::WifiNetworks(_)
             | Event::AudioSession(_)
-            | Event::AudioSessionEnded(_)
-            | Event::Apps(_) => {}
+            | Event::AudioSessionEnded(_) => {}
         }
     }
 }

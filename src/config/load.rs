@@ -136,6 +136,7 @@ fn salvage(document: &DeTable) -> Config {
         bar: section(document, "bar"),
         clock: section(document, "clock"),
         notifications: section(document, "notifications"),
+        launcher: section(document, "launcher"),
         hide: section(document, "hide"),
         shortcuts: section(document, "shortcuts"),
         workspaces: section(document, "workspaces"),

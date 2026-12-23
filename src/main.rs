@@ -20,6 +20,7 @@ use platform::taskbar::Taskbar;
 use platform::wallpaper::Wallpapers;
 use platform::workspaces::WorkspaceManager;
 use platform::{display, message_loop};
+use render::Screen;
 use render::dcomp::DCompBackend;
 use sources::{Sources, SwallowedShortcuts};
 
@@ -58,7 +59,8 @@ fn main() -> anyhow::Result<()> {
         display::monitors_left_to_right(),
     );
     let images = ImageStore::default();
-    let mut app = App::new(Box::new(DCompBackend::new(images.clone())?));
+    let backend = Box::new(DCompBackend::new(images.clone())?);
+    let mut app = App::new(backend, config.launcher.clone());
     // Dropped when `main` returns, like the taskbar: the room kept for the bars is given back.
     let mut desktop = Desktop::new(&mut config, folder, images.clone());
     desktop.show(display::monitors_left_to_right(), &mut app);
@@ -84,6 +86,7 @@ fn main() -> anyhow::Result<()> {
     let shortcuts = SwallowedShortcuts {
         disabled: config.shortcuts.map(|s| s.disable).unwrap_or_default(),
         bound: config.binds.iter().map(|bind| bind.keys).collect(),
+        once: config.launcher.iter().map(|l| l.keys).collect(),
     };
     for shortcut in &shortcuts.disabled {
         log::info!("shortcut disabled: {shortcut}");
@@ -91,7 +94,10 @@ fn main() -> anyhow::Result<()> {
     for bind in &config.binds {
         log::info!("bind: {} → {:?}", bind.keys, bind.actions);
     }
-    if !config.binds.is_empty() {
+    if let Some(launcher) = &config.launcher {
+        log::info!("launcher: {}", launcher.keys);
+    }
+    if !config.binds.is_empty() || config.launcher.is_some() {
         // `Event::Shortcut` comes under this topic.
         topics.insert(Topic::Keyboard);
     }
@@ -162,6 +168,14 @@ fn main() -> anyhow::Result<()> {
             desktop.on_event(&event, &mut app);
             if let Event::Shortcut(shortcut) = &event {
                 run_binds(&config.binds, *shortcut, workspaces.as_mut(), &mut app);
+                if config
+                    .launcher
+                    .as_ref()
+                    .is_some_and(|l| l.keys == *shortcut)
+                    && let Some(monitor) = platform::window::focused_monitor()
+                {
+                    app.toggle_launcher(Screen::of(&monitor));
+                }
             }
             let topic = event.topic();
             app.handle(event);

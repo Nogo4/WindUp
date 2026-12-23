@@ -1,7 +1,7 @@
 //! Keyboard and mouse, through low-level hooks. Observation only: every key and click is passed
 //! on with `CallNextHookEx`, with one opt-in exception: the shortcuts the user turned off
-//! (`[shortcuts] disable`) or bound (`[[binds]]`) are swallowed, so that Windows does not react
-//! to them.
+//! (`[shortcuts] disable`) or bound (`[[binds]]`, `[launcher]`) are swallowed, so that Windows
+//! does not react to them.
 //!
 //! Windows calls a low-level hook through the message loop of the thread that installed it, and
 //! the whole system's input waits for the answer. On the main thread, a slow redraw would make
@@ -78,11 +78,13 @@ pub struct SwallowedShortcuts {
     pub disabled: Vec<Shortcut>,
     /// Bound to WindUp actions (`[[binds]]`): reported as `Event::Shortcut`.
     pub bound: Vec<Shortcut>,
+    /// Reported the same way, but not again while the key is held (`[launcher]`).
+    pub once: Vec<Shortcut>,
 }
 
 impl SwallowedShortcuts {
     pub fn is_empty(&self) -> bool {
-        self.disabled.is_empty() && self.bound.is_empty()
+        self.disabled.is_empty() && self.bound.is_empty() && self.once.is_empty()
     }
 }
 
@@ -95,7 +97,9 @@ fn run(keyboard: bool, mouse: bool, shortcuts: SwallowedShortcuts, started: mpsc
 
     let mut hooks = Vec::new();
     if keyboard {
-        let state = Keyboard::new(lock_keys(), shortcuts.disabled).with_binds(shortcuts.bound);
+        let state = Keyboard::new(lock_keys(), shortcuts.disabled)
+            .with_binds(shortcuts.bound)
+            .with_binds_once(shortcuts.once);
         queue::push(state.initial());
         KEYBOARD.set(Some(state));
         hooks.extend(install(WH_KEYBOARD_LL, keyboard_hook));

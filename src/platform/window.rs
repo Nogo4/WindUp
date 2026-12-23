@@ -21,7 +21,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::BOOL;
 
 use super::display;
-use crate::model::{PixelRect, Placement, WindowId, WindowInfo};
+use crate::model::{Monitor, PixelRect, Placement, WindowId, WindowInfo};
 
 pub fn id(hwnd: HWND) -> WindowId {
     WindowId(hwnd.0 as isize)
@@ -63,6 +63,21 @@ pub fn is_visible(hwnd: HWND) -> bool {
 pub fn foreground() -> Option<HWND> {
     let hwnd = unsafe { GetForegroundWindow() };
     (!hwnd.is_invalid()).then_some(hwnd)
+}
+
+/// The monitor the user is working on: that of the focused window, or of the cursor when the
+/// desktop, which spans every monitor, has the focus.
+pub fn focused_monitor() -> Option<Monitor> {
+    let name = foreground()
+        .filter(|&hwnd| is_task_window(hwnd))
+        .and_then(display::monitor_name_of)
+        .or_else(display::monitor_name_at_cursor);
+    let mut monitors = display::monitors_left_to_right();
+    let index = monitors
+        .iter()
+        .position(|monitor| Some(&monitor.name) == name.as_ref())
+        .or_else(|| monitors.iter().position(|monitor| monitor.primary))?;
+    Some(monitors.swap_remove(index))
 }
 
 pub fn info(hwnd: HWND) -> WindowInfo {

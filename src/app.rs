@@ -1,8 +1,10 @@
 use std::collections::HashSet;
 use std::time::Instant;
 
+use crate::components::launcher::Launcher;
 use crate::components::popup::{self, MenuView, TooltipView};
 use crate::components::{Action, Component, MenuRequest, Tip, TooltipRequest};
+use crate::config::LauncherConfig;
 use crate::model::{Event, State, Topic};
 use crate::render::{
     Animation, Backend, InputKind, LayerId, LayerKind, Rect, Scene, Screen, Size, TextStyle,
@@ -33,6 +35,13 @@ struct Shown<V> {
     owner: usize,
 }
 
+/// The launcher on screen: its layer, and where its box is in that layer.
+struct OpenLauncher {
+    layer: LayerId,
+    area: Rect,
+    view: Launcher,
+}
+
 /// Ties events, state, components and the rendering backend together.
 pub struct App {
     state: State,
@@ -40,16 +49,21 @@ pub struct App {
     mounted: Vec<Mounted>,
     menu: Option<Shown<MenuView>>,
     tooltip: Option<Shown<TooltipView>>,
+    /// `None` without a `[launcher]` section.
+    launcher_config: Option<LauncherConfig>,
+    launcher: Option<OpenLauncher>,
 }
 
 impl App {
-    pub fn new(backend: Box<dyn Backend>) -> Self {
+    pub fn new(backend: Box<dyn Backend>, launcher: Option<LauncherConfig>) -> Self {
         Self {
             state: State::default(),
             backend,
             mounted: Vec::new(),
             menu: None,
             tooltip: None,
+            launcher_config: launcher,
+            launcher: None,
         }
     }
 
@@ -93,18 +107,21 @@ impl App {
     pub fn unmount_all(&mut self) {
         self.close_menu();
         self.hide_tooltip();
+        self.close_launcher();
         for mounted in std::mem::take(&mut self.mounted) {
             self.backend.remove_layer(mounted.layer);
         }
         self.commit(true);
     }
 
-    /// The union of what mounted components need: only these sources get started.
+    /// The union of what the launcher and mounted components need: only these sources get
+    /// started.
     pub fn topics(&self) -> HashSet<Topic> {
         self.mounted
             .iter()
             .flat_map(|m| m.component.subscriptions())
             .copied()
+            .chain(self.launcher_config.as_ref().map(|_| Topic::Apps))
             .collect()
     }
 
@@ -126,6 +143,20 @@ impl App {
                 } else if response.redraw {
                     let scene = menu.view.render(menu.area);
                     changed |= self.draw(layer, &scene, "menu");
+                }
+                continue;
+            }
+            if let Some(launcher) = &mut self.launcher
+                && launcher.layer == layer
+            {
+                let response = launcher
+                    .view
+                    .input(input, launcher.area, &measure(&*self.backend));
+                actions.extend(response.action);
+                if response.close {
+                    changed |= self.close_launcher();
+                } else if response.redraw {
+                    changed |= self.draw_launcher();
                 }
                 continue;
             }
@@ -177,6 +208,12 @@ impl App {
         // refuse it) never hears that the user clicked elsewhere.
         let mut changed = matches!(event, Event::WindowFocused(_)) && self.close_menu();
         self.state.apply(&event);
+        if matches!(event, Event::Apps(_))
+            && let Some(launcher) = &mut self.launcher
+        {
+            launcher.view.set_apps(self.state.apps.clone());
+            changed |= self.draw_launcher();
+        }
         let topic = event.topic();
         for i in 0..self.mounted.len() {
             let component = &mut self.mounted[i].component;
@@ -276,13 +313,53 @@ impl App {
         }
     }
 
-    /// Text widths, for the popups to size themselves.
-    fn measure(&self) -> impl Fn(&str, &TextStyle) -> f32 + '_ {
-        |text, style| match self.backend.measure(text, style) {
-            Ok(size) => size.width,
-            // A rough guess beats a popup of no width.
-            Err(_) => text.chars().count() as f32 * style.size * 0.6,
+    /// Opens the launcher on `screen`, or closes it. Does nothing without `[launcher]`.
+    pub fn toggle_launcher(&mut self, screen: Screen) {
+        if self.close_launcher() {
+            self.commit(true);
+            return;
         }
+        let Some(config) = self.launcher_config.clone() else {
+            return;
+        };
+        self.close_menu();
+        self.hide_tooltip();
+        let view = Launcher::new(config, self.state.apps.clone(), screen.bounds);
+        let (bounds, area) = view.place(screen.bounds);
+        let created = self
+            .backend
+            .create_layer(bounds, screen.scale, LayerKind::Popup);
+        match created {
+            Ok(layer) => {
+                if let Some(animation) = view.entrance()
+                    && let Err(e) = self.backend.animate(layer, &animation)
+                {
+                    log::error!("sliding the launcher: {e:#}");
+                }
+                self.launcher = Some(OpenLauncher { layer, area, view });
+                self.draw_launcher();
+            }
+            Err(e) => log::error!("launcher: {e:#}"),
+        }
+        self.commit(true);
+    }
+
+    /// Whether it was open.
+    fn close_launcher(&mut self) -> bool {
+        let Some(launcher) = self.launcher.take() else {
+            return false;
+        };
+        self.backend.remove_layer(launcher.layer);
+        true
+    }
+
+    /// Whether it was drawn.
+    fn draw_launcher(&mut self) -> bool {
+        let Some(launcher) = &self.launcher else {
+            return false;
+        };
+        let (layer, scene) = (launcher.layer, launcher.view.render(launcher.area));
+        self.draw(layer, &scene, "launcher")
     }
 
     /// Creates a popup's layer next to `anchor`, on the monitor of its owner and in its DIPs.
@@ -324,7 +401,7 @@ impl App {
     }
 
     fn open_menu(&mut self, request: MenuRequest, owner: Rect, index: usize) -> bool {
-        let view = MenuView::new(request.menu, request.style, &self.measure());
+        let view = MenuView::new(request.menu, request.style, &measure(&*self.backend));
         let anchor = request.anchor.offset(owner.x, owner.y);
         let frame = view.frame().clone();
         let render = |area| view.render(area);
@@ -353,7 +430,7 @@ impl App {
         if !request.style.enabled {
             return false;
         }
-        let view = TooltipView::new(request.text, request.style, &self.measure());
+        let view = TooltipView::new(request.text, request.style, &measure(&*self.backend));
         let anchor = request.anchor.offset(owner.x, owner.y);
         let frame = view.frame().clone();
         let render = |area| view.render(area);
@@ -412,6 +489,15 @@ impl App {
     }
 }
 
+/// Text widths, for the popups to size themselves.
+fn measure(backend: &dyn Backend) -> impl Fn(&str, &TextStyle) -> f32 + '_ {
+    |text, style| match backend.measure(text, style) {
+        Ok(size) => size.width,
+        // A rough guess beats a popup of no width.
+        Err(_) => text.chars().count() as f32 * style.size * 0.6,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::cell::RefCell;
@@ -421,7 +507,7 @@ mod tests {
     use crate::components::Widget;
     use crate::config::{Length, Position, Sides};
     use crate::model::LocalTime;
-    use crate::render::{Animation, Scene, Size, TextMeasurer, TextStyle};
+    use crate::render::{Animation, LayerInput, NavKey, Scene, Size, TextMeasurer, TextStyle};
 
     /// Records how many times each layer was drawn, and where layers were moved.
     #[derive(Default)]
@@ -429,6 +515,8 @@ mod tests {
         draws: Rc<RefCell<Vec<LayerId>>>,
         resizes: Rc<RefCell<Vec<Rect>>>,
         passive: Rc<RefCell<Vec<bool>>>,
+        removed: Rc<RefCell<Vec<LayerId>>>,
+        input: Rc<RefCell<Vec<(LayerId, LayerInput)>>>,
         layers: usize,
     }
 
@@ -447,7 +535,9 @@ mod tests {
             self.resizes.borrow_mut().push(bounds);
             Ok(())
         }
-        fn remove_layer(&mut self, _: LayerId) {}
+        fn remove_layer(&mut self, layer: LayerId) {
+            self.removed.borrow_mut().push(layer);
+        }
         fn set_passive(&mut self, _: LayerId, passive: bool) {
             self.passive.borrow_mut().push(passive);
         }
@@ -463,8 +553,8 @@ mod tests {
         fn commit(&mut self) -> anyhow::Result<()> {
             Ok(())
         }
-        fn take_input(&mut self) -> Vec<(LayerId, crate::render::LayerInput)> {
-            Vec::new()
+        fn take_input(&mut self) -> Vec<(LayerId, LayerInput)> {
+            self.input.take()
         }
     }
 
@@ -553,7 +643,7 @@ mod tests {
             draws: draws.clone(),
             ..FakeBackend::default()
         };
-        let mut app = App::new(Box::new(backend));
+        let mut app = App::new(Box::new(backend), None);
         app.mount(minutes(), SCREEN).unwrap();
         assert_eq!(draws.borrow().len(), 1, "initial draw");
 
@@ -571,7 +661,7 @@ mod tests {
             resizes: resizes.clone(),
             ..FakeBackend::default()
         };
-        let mut app = App::new(Box::new(backend));
+        let mut app = App::new(Box::new(backend), None);
         app.mount(minutes(), SCREEN).unwrap();
         app.handle(tick(5, 0));
         app.handle(tick(6, 0));
@@ -588,7 +678,7 @@ mod tests {
             passive: passive.clone(),
             ..FakeBackend::default()
         };
-        let mut app = App::new(Box::new(backend));
+        let mut app = App::new(Box::new(backend), None);
         app.mount(minutes(), SCREEN).unwrap();
         app.handle(tick(5, 0));
         app.handle(tick(6, 0));
@@ -603,7 +693,7 @@ mod tests {
             resizes: resizes.clone(),
             ..FakeBackend::default()
         };
-        let mut app = App::new(Box::new(backend));
+        let mut app = App::new(Box::new(backend), None);
         app.mount(minutes(), SCREEN).unwrap();
         app.handle(tick(10, 0));
         app.unmount_all();
@@ -613,8 +703,40 @@ mod tests {
     }
 
     #[test]
+    fn the_launcher_opens_an_application_then_closes() {
+        let backend = FakeBackend::default();
+        let (removed, input) = (backend.removed.clone(), backend.input.clone());
+        let mut app = App::new(Box::new(backend), Some(LauncherConfig::default()));
+        assert_eq!(app.topics(), HashSet::from([Topic::Apps]));
+        app.handle(Event::Apps(vec![crate::model::App {
+            id: "editor".into(),
+            name: "Editor".into(),
+            icon: None,
+        }]));
+        let press = |kind| (LayerId(0), LayerInput::at(kind, 0.0, 0.0));
+        app.toggle_launcher(SCREEN);
+        *input.borrow_mut() = vec![
+            press(InputKind::Char('e')),
+            press(InputKind::Key(NavKey::Enter)),
+            // Comes after the launcher is gone, as Windows sends it.
+            press(InputKind::Deactivated),
+        ];
+        assert_eq!(
+            app.pointer_input(),
+            [Action::Launch(r"shell:AppsFolder\editor".into())]
+        );
+        assert_eq!(*removed.borrow(), [LayerId(0)]);
+
+        // The shortcut opens it, then closes it.
+        app.toggle_launcher(SCREEN);
+        assert!(app.launcher.is_some());
+        app.toggle_launcher(SCREEN);
+        assert!(app.launcher.is_none());
+    }
+
+    #[test]
     fn topics_come_from_mounted_components() {
-        let mut app = App::new(Box::new(FakeBackend::default()));
+        let mut app = App::new(Box::new(FakeBackend::default()), None);
         assert!(app.topics().is_empty());
         app.mount(minutes(), SCREEN).unwrap();
         assert_eq!(app.topics(), HashSet::from([Topic::Time]));

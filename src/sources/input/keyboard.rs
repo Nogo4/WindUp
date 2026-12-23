@@ -26,6 +26,8 @@ pub struct Keyboard {
     disabled: Vec<Shortcut>,
     /// The shortcuts bound to WindUp actions: swallowed too, and reported.
     bound: Vec<Shortcut>,
+    /// Those of `bound` that a held key does not fire again.
+    once: Vec<Shortcut>,
     /// The bound shortcut the last `verdict` recognized, until `take_fired` reads it.
     fired: Option<Shortcut>,
     /// The keys swallowed and not yet released: their release is swallowed too, and so is their
@@ -46,6 +48,7 @@ impl Keyboard {
             locks,
             disabled,
             bound: Vec::new(),
+            once: Vec::new(),
             fired: None,
             swallowed: HashSet::new(),
             tap_cancelled: false,
@@ -57,7 +60,16 @@ impl Keyboard {
         self
     }
 
-    /// The bound shortcut recognized by the last `verdict`, on its press and on each repeat.
+    /// Binds that fire on the press only: repeated, one that opens and closes something would
+    /// flicker for as long as it is held.
+    pub fn with_binds_once(mut self, once: Vec<Shortcut>) -> Self {
+        self.bound.extend(&once);
+        self.once = once;
+        self
+    }
+
+    /// The bound shortcut recognized by the last `verdict`, on its press and, unless it is one
+    /// that fires once, on each repeat.
     pub fn take_fired(&mut self) -> Option<Shortcut> {
         self.fired.take()
     }
@@ -82,11 +94,12 @@ impl Keyboard {
             key,
         };
         let bound = self.bound.contains(&pressed);
-        if bound {
+        // An auto-repeat: swallowed like the press, and a bind fires again.
+        let repeat = self.swallowed.contains(&key);
+        if bound && !(repeat && self.once.contains(&pressed)) {
             self.fired = Some(pressed);
         }
-        // An auto-repeat: swallowed like the press, and a bind fires again.
-        if self.swallowed.contains(&key) {
+        if repeat {
             return SWALLOW;
         }
         if !bound && !self.disabled.contains(&pressed) {
@@ -365,6 +378,27 @@ mod tests {
             fired,
             [None, None, Some(bind), Some(bind), None, None, None]
         );
+    }
+
+    #[test]
+    fn a_bind_that_fires_once_ignores_the_repeats() {
+        let bind = shortcut("Win+A");
+        let mut keyboard =
+            Keyboard::new(LockKeys::default(), Vec::new()).with_binds_once(vec![bind]);
+        let mut fired = Vec::new();
+        for (key, down) in [
+            (Key::WIN_LEFT, true),
+            (A, true),
+            (A, true), // auto-repeat
+            (A, false),
+            (A, true), // pressed again with Win still held
+        ] {
+            keyboard.key(key, down);
+            let verdict = keyboard.verdict(key, down);
+            assert_eq!(verdict == Verdict::Pass, key == Key::WIN_LEFT);
+            fired.push(keyboard.take_fired());
+        }
+        assert_eq!(fired, [None, Some(bind), None, None, Some(bind)]);
     }
 
     #[test]

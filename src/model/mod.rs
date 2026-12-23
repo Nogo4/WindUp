@@ -12,6 +12,7 @@ mod network;
 mod notification;
 mod placement;
 mod resources;
+mod search;
 mod shortcut;
 mod state;
 mod system;
@@ -31,6 +32,7 @@ pub use network::{Access, Connection, ConnectionKind, WifiConnection, WifiNetwor
 pub use notification::{Notification, NotificationId};
 pub use placement::{Amount, Placement};
 pub use resources::{Disk, KeyboardLayout, Memory, Throughput};
+pub use search::search;
 pub use shortcut::Shortcut;
 pub use state::State;
 pub use system::{Mode, Monitor, PixelRect, PowerSource, Rgb, Theme, WindowId, WindowInfo};

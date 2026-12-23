@@ -6,6 +6,7 @@ mod cards;
 mod click;
 mod clock;
 mod hide;
+mod launcher;
 mod layout;
 pub mod load;
 mod monitors;
@@ -33,6 +34,7 @@ pub use cards::{BlockConfig, BlockLength, CardConfig, Layout, Place, When};
 pub use click::ClickAction;
 pub use clock::{ClockConfig, FontConfig};
 pub use hide::HideConfig;
+pub use launcher::LauncherConfig;
 pub use layout::{Edge, EdgeAlign, Length, Position, Sides, Span, Width};
 pub use load::load;
 pub use monitors::Monitors;
@@ -55,6 +57,7 @@ pub struct Config {
     pub bar: Option<BarConfig>,
     pub clock: Option<ClockConfig>,
     pub notifications: Option<NotificationsConfig>,
+    pub launcher: Option<LauncherConfig>,
     pub hide: Option<HideConfig>,
     pub shortcuts: Option<ShortcutsConfig>,
     pub workspaces: Option<WorkspacesConfig>,
