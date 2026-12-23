@@ -146,6 +146,8 @@ for you. Your comments, variables and styles stay in place.
 - Click a card a second time to reach the blocks inside. The list shows them too: drag them there to
   reorder them or to move them to another card.
 - The **+** adds widgets, cards, blocks and the other elements.
+- Rest the pointer on a color, a font or another choice to see it in the picture before you pick it. The
+  eye next to a setting shows what only appears at times, such as the look under the pointer.
 - The arrow keys move the selected element in the picture (Shift goes faster), Ctrl+D duplicates it
   and Delete removes it.
 - The **Look** tab holds the colors and styles that the elements share.
